@@ -187,12 +187,33 @@
                                     {{ number_format($profit) }}
                                 </span>
                                 @php
-                                    $marginColor = 'bg-gray-100 text-gray-600';
-                                    if ($margin > 20) $marginColor = 'bg-green-100 text-green-800 border-green-200';
-                                    elseif ($margin > 0) $marginColor = 'bg-yellow-100 text-yellow-800 border-yellow-200';
-                                    elseif ($margin < 0) $marginColor = 'bg-red-100 text-red-800 border-red-200';
+                                    $isZeroCostRow = $cost == 0 && $shipment->jobCosts->isNotEmpty() && (float) $shipment->jobCosts->sum('amount') === 0.0;
+                                    $marginColor = 'bg-gray-100 text-gray-600 border-gray-200';
+                                    $marginTitle = 'Margin profit estimasi';
+
+                                    if ($margin >= 99.95 && $revenue > 0) {
+                                        if ($isZeroCostRow) {
+                                            $marginColor = 'bg-sky-100 text-sky-700 border-sky-300';
+                                            $marginTitle = 'Margin 100% — Jasa Murni (Zero Cost terverifikasi)';
+                                        } else {
+                                            $marginColor = 'bg-orange-50 text-orange-700 border-orange-300 border-dashed';
+                                            $marginTitle = 'Margin 100% sementara — Biaya (Cost) belum diinput';
+                                        }
+                                    } elseif ($margin >= 50) {
+                                        $marginColor = 'bg-emerald-600 text-white border-emerald-700';
+                                        $marginTitle = 'Margin tinggi (50% - 99.9%)';
+                                    } elseif ($margin > 20) {
+                                        $marginColor = 'bg-green-100 text-green-800 border-green-200';
+                                        $marginTitle = 'Margin sehat (20.1% - 49.9%)';
+                                    } elseif ($margin > 0) {
+                                        $marginColor = 'bg-yellow-100 text-yellow-800 border-yellow-200';
+                                        $marginTitle = 'Margin tipis (0.1% - 20%)';
+                                    } elseif ($margin < 0) {
+                                        $marginColor = 'bg-red-100 text-red-800 border-red-200';
+                                        $marginTitle = 'Rugi (margin negatif)';
+                                    }
                                 @endphp
-                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold mt-1 border {{ $marginColor }}">
+                                <span class="text-[10px] px-2 py-0.5 rounded-full font-bold mt-1 border {{ $marginColor }}" title="{{ $marginTitle }}">
                                     {{ number_format($margin, 1) }}%
                                 </span>
                             </div>
