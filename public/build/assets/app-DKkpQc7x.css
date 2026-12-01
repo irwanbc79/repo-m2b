@@ -2104,6 +2104,10 @@
     max-width: 200px;
   }
 
+  .max-w-\[205px\] {
+    max-width: 205px;
+  }
+
   .max-w-\[250px\] {
     max-width: 250px;
   }
@@ -2186,6 +2190,10 @@
 
   .min-w-\[150px\] {
     min-width: 150px;
+  }
+
+  .min-w-\[155px\] {
+    min-width: 155px;
   }
 
   .min-w-\[200px\] {
@@ -8653,6 +8661,26 @@
     }
 
     .group-hover\:opacity-100:is(:where(.group):hover *) {
+      opacity: 1;
+    }
+
+    .group-hover\/officer\:visible:is(:where(.group\/officer):hover *) {
+      visibility: visible;
+    }
+
+    .group-hover\/officer\:text-blue-600:is(:where(.group\/officer):hover *) {
+      color: var(--color-blue-600);
+    }
+
+    .group-hover\/officer\:text-blue-700:is(:where(.group\/officer):hover *) {
+      color: var(--color-blue-700);
+    }
+
+    .group-hover\/officer\:text-rose-600:is(:where(.group\/officer):hover *) {
+      color: var(--color-rose-600);
+    }
+
+    .group-hover\/officer\:opacity-100:is(:where(.group\/officer):hover *) {
       opacity: 1;
     }
   }

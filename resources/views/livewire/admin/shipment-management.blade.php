@@ -685,35 +685,64 @@
                             </span>
                         </td>
                         {{-- Kolom PETUGAS (1 kolom menampung Pemeriksa Dokumen & Pemeriksa Barang sesuai Jalur Hijau/Merah) --}}
-                        <td class="px-3 py-3 max-w-[165px]">
+                        <td class="px-3 py-3 min-w-[155px] max-w-[205px]">
                             @php
                                 $officerLaneVal = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
                                 $isCustomsFlow = in_array(strtolower($shipment->service_type ?? ''), ['import', 'export'], true);
                                 $showOfficerCell = $isCustomsFlow && in_array($officerLaneVal, ['green', 'red'], true);
                                 $canEditOfficer = $this->canManage();
+                                $isExportService = strtolower($shipment->service_type ?? '') === 'export';
+                                $docOfficerRoleCode = $isExportService ? 'PPDE' : 'PFPD';
+                                $docOfficerRoleFull = $isExportService ? 'Pejabat Pemeriksa Dokumen Ekspor (PPDE)' : 'Pemeriksa Dokumen (PFPD)';
+                                $hasAnyOfficer = filled($shipment->customs_doc_officer) || ($officerLaneVal === 'red' && filled($shipment->customs_goods_officer));
                             @endphp
                             @if($showOfficerCell)
-                                <div @if($canEditOfficer) wire:click="openOfficerModal({{ $shipment->id }})" @endif
-                                     class="space-y-1 {{ $canEditOfficer ? 'cursor-pointer group rounded-lg p-1 -m-1 hover:bg-blue-50/70 transition' : '' }}"
-                                     title="{{ $canEditOfficer ? 'Klik untuk isi / ubah Petugas Bea Cukai' : '' }}">
-                                    {{-- Field 1: Pemeriksa Dokumen (Impor = PFPD, Ekspor = PPDE) --}}
-                                    @php $docOfficerRoleCode = strtolower($shipment->service_type ?? '') === 'export' ? 'PPDE' : 'PFPD'; @endphp
-                                    <div class="flex items-center gap-1 text-[11px] leading-tight">
-                                        <span class="shrink-0 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-slate-100 text-slate-600">{{ $docOfficerRoleCode }}</span>
-                                        @if($shipment->customs_doc_officer)
-                                            <span class="font-semibold text-slate-800 truncate group-hover:text-blue-700">{{ $shipment->customs_doc_officer }}</span>
-                                        @else
-                                            <span class="text-[10px] text-slate-400 italic group-hover:text-blue-600">{{ $canEditOfficer ? '+ Isi ' . $docOfficerRoleCode : '—' }}</span>
+                                <div class="relative group/officer">
+                                    <div @if($canEditOfficer) wire:click="openOfficerModal({{ $shipment->id }})" @endif
+                                         class="space-y-1.5 {{ $canEditOfficer ? 'cursor-pointer rounded-lg p-1 -m-1 hover:bg-blue-50/70 transition' : '' }}">
+                                        {{-- Field 1: Pemeriksa Dokumen (Impor = PFPD, Ekspor = PPDE) --}}
+                                        <div class="flex items-start gap-1.5 text-[11px] leading-snug">
+                                            <span class="shrink-0 mt-0.5 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-slate-100 text-slate-600">{{ $docOfficerRoleCode }}</span>
+                                            @if($shipment->customs_doc_officer)
+                                                <span class="font-semibold text-slate-800 break-words group-hover/officer:text-blue-700" title="{{ $docOfficerRoleFull }}: {{ $shipment->customs_doc_officer }}">{{ $shipment->customs_doc_officer }}</span>
+                                            @else
+                                                <span class="text-[10px] text-slate-400 italic mt-0.5 group-hover/officer:text-blue-600">{{ $canEditOfficer ? '+ Isi ' . $docOfficerRoleCode : '—' }}</span>
+                                            @endif
+                                        </div>
+                                        {{-- Field 2: Pemeriksa Barang (Khusus Jalur Merah) --}}
+                                        @if($officerLaneVal === 'red')
+                                        <div class="flex items-start gap-1.5 text-[11px] leading-snug">
+                                            <span class="shrink-0 mt-0.5 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-rose-100 text-rose-700">Brg</span>
+                                            @if($shipment->customs_goods_officer)
+                                                <span class="font-semibold text-slate-800 break-words group-hover/officer:text-blue-700" title="Pemeriksa Barang: {{ $shipment->customs_goods_officer }}">{{ $shipment->customs_goods_officer }}</span>
+                                            @else
+                                                <span class="text-[10px] text-rose-400 italic mt-0.5 group-hover/officer:text-rose-600">{{ $canEditOfficer ? '+ Isi Fisik' : '—' }}</span>
+                                            @endif
+                                        </div>
                                         @endif
                                     </div>
-                                    {{-- Field 2: Pemeriksa Barang (Khusus Jalur Merah) --}}
-                                    @if($officerLaneVal === 'red')
-                                    <div class="flex items-center gap-1 text-[11px] leading-tight">
-                                        <span class="shrink-0 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-rose-100 text-rose-700">Brg</span>
-                                        @if($shipment->customs_goods_officer)
-                                            <span class="font-semibold text-slate-800 truncate group-hover:text-blue-700">{{ $shipment->customs_goods_officer }}</span>
-                                        @else
-                                            <span class="text-[10px] text-rose-400 italic group-hover:text-rose-600">{{ $canEditOfficer ? '+ Isi Fisik' : '—' }}</span>
+
+                                    {{-- Rich Hover Tooltip (muncul instan saat kursor di atas sel Petugas) --}}
+                                    @if($hasAnyOfficer)
+                                    <div class="pointer-events-none opacity-0 invisible group-hover/officer:opacity-100 group-hover/officer:visible transition-all duration-150 absolute right-0 {{ $loop->first ? 'top-full mt-1.5' : 'bottom-full mb-1.5' }} z-30 w-64 rounded-xl bg-slate-900 text-white shadow-xl border border-slate-700/80 p-3 text-left">
+                                        <div class="flex items-center justify-between gap-2 pb-1.5 mb-2 border-b border-slate-700/80">
+                                            <span class="text-[10px] font-bold uppercase tracking-wider text-blue-300">👮 Petugas Bea Cukai</span>
+                                            <span class="text-[10px] font-mono text-slate-400">{{ $shipment->awb_number }}</span>
+                                        </div>
+                                        <div class="space-y-2 text-xs">
+                                            <div>
+                                                <p class="text-[10px] text-slate-400">{{ $docOfficerRoleFull }}</p>
+                                                <p class="font-semibold text-white break-words">{{ $shipment->customs_doc_officer ?: 'Belum diisi' }}</p>
+                                            </div>
+                                            @if($officerLaneVal === 'red')
+                                            <div>
+                                                <p class="text-[10px] text-rose-300">Pemeriksa Barang (Jalur Merah)</p>
+                                                <p class="font-semibold text-white break-words">{{ $shipment->customs_goods_officer ?: 'Belum diisi' }}</p>
+                                            </div>
+                                            @endif
+                                        </div>
+                                        @if($canEditOfficer)
+                                        <p class="text-[10px] text-slate-400 mt-2 pt-1.5 border-t border-slate-800">Klik untuk ubah nama petugas</p>
                                         @endif
                                     </div>
                                     @endif
