@@ -32,6 +32,8 @@ class ShipmentManagement extends Component
     public $filterShipmentType = '';
     public $filterLaneStatus = '';
     public $filterCustomsRegime = '';
+    public $filterOfficer = ''; // '' | '__assigned__' | '__unassigned__' | '<nama petugas>'
+    public $filterOfficerRole = ''; // '' | 'pfpd' | 'ppde' | 'goods'
     public $filterCustomerData = ''; // '' | 'attention' = shipment milik customer yg datanya perlu dilengkapi
     public $datePreset = '';
     public $filterDateFrom = '';
@@ -184,7 +186,7 @@ class ShipmentManagement extends Component
     public $customsDocOfficer = '';
     public $customsGoodsOfficer = '';
 
-    protected $queryString = ['search', 'filterStatus', 'filterCustomer', 'filterServiceType', 'filterLaneStatus', 'filterCustomsRegime', 'filterCustomerData', 'sortField', 'sortDirection'];
+    protected $queryString = ['search', 'filterStatus', 'filterCustomer', 'filterServiceType', 'filterLaneStatus', 'filterCustomsRegime', 'filterOfficer', 'filterOfficerRole', 'filterCustomerData', 'datePreset', 'filterDateFrom', 'filterDateTo', 'sortField', 'sortDirection'];
 
     public function canAccess(): bool
     {
@@ -233,6 +235,8 @@ class ShipmentManagement extends Component
     public function updatingFilterServiceType() { $this->resetPage(); }
     public function updatingFilterLaneStatus() { $this->resetPage(); }
     public function updatingFilterCustomsRegime() { $this->resetPage(); }
+    public function updatingFilterOfficer() { $this->resetPage(); }
+    public function updatingFilterOfficerRole() { $this->resetPage(); }
     public function updatingFilterCustomerData() { $this->resetPage(); }
     public function updatingFilterShipmentType() { $this->resetPage(); }
 
@@ -253,6 +257,8 @@ class ShipmentManagement extends Component
             'filterServiceType',
             'filterLaneStatus',
             'filterCustomsRegime',
+            'filterOfficer',
+            'filterOfficerRole',
             'filterCustomerData',
             'datePreset',
             'filterDateFrom',
@@ -375,6 +381,80 @@ class ShipmentManagement extends Component
                     'temporary' => $q->whereIn('customs_regime', [Shipment::REGIME_TEMPORARY_IMPORT, Shipment::REGIME_TEMPORARY_EXPORT]),
                     default => $q->where('customs_regime', $this->filterCustomsRegime),
                 };
+            })
+            ->when($this->filterOfficer !== '' || $this->filterOfficerRole !== '', function($q) {
+                $officer = trim((string) $this->filterOfficer);
+                $role = (string) $this->filterOfficerRole;
+
+                if ($officer === '__unassigned__') {
+                    $q->whereIn('service_type', ['import', 'export'])
+                      ->whereIn('lane_status', ['green', 'red'])
+                      ->where(function ($sub) use ($role) {
+                          if ($role === 'pfpd') {
+                              $sub->where('service_type', 'import')
+                                  ->where(fn ($d) => $d->whereNull('customs_doc_officer')->orWhere('customs_doc_officer', ''));
+                          } elseif ($role === 'ppde') {
+                              $sub->where('service_type', 'export')
+                                  ->where(fn ($d) => $d->whereNull('customs_doc_officer')->orWhere('customs_doc_officer', ''));
+                          } elseif ($role === 'goods') {
+                              $sub->where('lane_status', 'red')
+                                  ->where(fn ($g) => $g->whereNull('customs_goods_officer')->orWhere('customs_goods_officer', ''));
+                          } else {
+                              $sub->whereNull('customs_doc_officer')
+                                  ->orWhere('customs_doc_officer', '')
+                                  ->orWhere(function ($red) {
+                                      $red->where('lane_status', 'red')
+                                          ->where(fn ($g) => $g->whereNull('customs_goods_officer')->orWhere('customs_goods_officer', ''));
+                                  });
+                          }
+                      });
+                    return;
+                }
+
+                if ($officer === '__assigned__') {
+                    $q->where(function ($sub) use ($role) {
+                        if ($role === 'pfpd') {
+                            $sub->where('service_type', 'import')
+                                ->whereNotNull('customs_doc_officer')->where('customs_doc_officer', '!=', '');
+                        } elseif ($role === 'ppde') {
+                            $sub->where('service_type', 'export')
+                                ->whereNotNull('customs_doc_officer')->where('customs_doc_officer', '!=', '');
+                        } elseif ($role === 'goods') {
+                            $sub->whereNotNull('customs_goods_officer')->where('customs_goods_officer', '!=', '');
+                        } else {
+                            $sub->where(fn ($d) => $d->whereNotNull('customs_doc_officer')->where('customs_doc_officer', '!=', ''))
+                                ->orWhere(fn ($g) => $g->whereNotNull('customs_goods_officer')->where('customs_goods_officer', '!=', ''));
+                        }
+                    });
+                    return;
+                }
+
+                if ($officer !== '') {
+                    $q->where(function ($sub) use ($officer, $role) {
+                        if ($role === 'pfpd') {
+                            $sub->where('service_type', 'import')->where('customs_doc_officer', $officer);
+                        } elseif ($role === 'ppde') {
+                            $sub->where('service_type', 'export')->where('customs_doc_officer', $officer);
+                        } elseif ($role === 'goods') {
+                            $sub->where('customs_goods_officer', $officer);
+                        } else {
+                            $sub->where('customs_doc_officer', $officer)
+                                ->orWhere('customs_goods_officer', $officer);
+                        }
+                    });
+                    return;
+                }
+
+                // Only role is selected without a specific officer name
+                if ($role === 'pfpd') {
+                    $q->where('service_type', 'import')
+                      ->whereNotNull('customs_doc_officer')->where('customs_doc_officer', '!=', '');
+                } elseif ($role === 'ppde') {
+                    $q->where('service_type', 'export')
+                      ->whereNotNull('customs_doc_officer')->where('customs_doc_officer', '!=', '');
+                } elseif ($role === 'goods') {
+                    $q->whereNotNull('customs_goods_officer')->where('customs_goods_officer', '!=', '');
+                }
             })
             ->when($this->filterCustomerData === 'attention', function($q) {
                 $q->whereHas('customer', function($c) {
@@ -1058,6 +1138,17 @@ class ShipmentManagement extends Component
             ->orderBy('customs_goods_officer')
             ->limit(50)
             ->pluck('customs_goods_officer');
+    }
+
+    public function getAllKnownOfficersProperty()
+    {
+        return $this->knownDocOfficers
+            ->merge($this->knownGoodsOfficers)
+            ->map(fn ($name) => trim((string) $name))
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values();
     }
 
     public function openOfficerModal(int $shipmentId): void

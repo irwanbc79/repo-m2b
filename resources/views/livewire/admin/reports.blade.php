@@ -38,6 +38,7 @@
                     'customers' => ['icon' => '👥', 'label' => 'Customer'],
                     'vendors' => ['icon' => '🏭', 'label' => 'Vendor'],
                     'services' => ['icon' => '📦', 'label' => 'Layanan'],
+                    'officers' => ['icon' => '👮', 'label' => 'Petugas'],
                 ];
             @endphp
             @foreach($tabs as $key => $tab)
@@ -104,6 +105,17 @@
                     'shipmentTypePerformance' => $shipmentTypePerformance ?? collect(),
                     'containerAnalysis' => $containerAnalysis ?? collect(),
                     'topCommodities' => $topCommodities ?? collect()
+                ])
+
+            {{-- PETUGAS BEA CUKAI --}}
+            @elseif($activeTab === 'officers')
+                @include('livewire.admin.reports.officers', [
+                    'officerStats' => $officerStats ?? collect(),
+                    'officerSummary' => $officerSummary ?? [],
+                    'officerMonthlyTrend' => $officerMonthlyTrend ?? [],
+                    'officerAvailableYears' => $officerAvailableYears ?? collect(),
+                    'selectedOfficerDetail' => $selectedOfficerDetail ?? null,
+                    'officerMonthNames' => $officerMonthNames ?? [],
                 ])
             @endif
         </div>

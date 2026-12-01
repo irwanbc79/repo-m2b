@@ -24,6 +24,14 @@ class Reports extends Component
     public $serviceType = '';
     public $shipmentType = '';
 
+    // Filters khusus Tab Petugas Bea Cukai
+    public $officerYear = '';
+    public $officerSearch = '';
+    public $officerRole = ''; // '' | 'pfpd' | 'ppde' | 'goods'
+    public $officerService = ''; // '' | 'import' | 'export'
+    public $officerLane = ''; // '' | 'green' | 'red'
+    public $selectedOfficer = '';
+
     public function canAccess(): bool
     {
         $user = auth()->user();
@@ -58,11 +66,27 @@ class Reports extends Component
         abort_unless($this->canAccess(), 403, 'Anda tidak memiliki akses ke modul laporan.');
         $this->startDate = now()->startOfMonth()->format('Y-m-d');
         $this->endDate = now()->format('Y-m-d');
+        $this->officerYear = (string) now()->year;
     }
 
     public function setTab($tab)
     {
         $this->activeTab = $tab;
+    }
+
+    public function selectOfficer(string $officerName): void
+    {
+        $this->selectedOfficer = $this->selectedOfficer === $officerName ? '' : $officerName;
+    }
+
+    public function resetOfficerFilters(): void
+    {
+        $this->officerYear = (string) now()->year;
+        $this->officerSearch = '';
+        $this->officerRole = '';
+        $this->officerService = '';
+        $this->officerLane = '';
+        $this->selectedOfficer = '';
     }
 
     // ========== EXPORT FUNCTIONS ==========
@@ -82,6 +106,10 @@ class Reports extends Component
 
     public function exportCSV()
     {
+        if ($this->activeTab === 'officers') {
+            return $this->exportOfficersCSV();
+        }
+
         $data = $this->getExecutiveData();
         $filename = 'Laporan_Trend_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
 
@@ -134,6 +162,7 @@ class Reports extends Component
             'customers' => $this->getCustomerData(),
             'vendors' => $this->getVendorData(),
             'services' => $this->getServiceData(),
+            'officers' => $this->getOfficersData(),
             default => $this->getExecutiveData(),
         };
 
@@ -768,5 +797,325 @@ class Reports extends Component
             'containerAnalysis' => $containerAnalysis,
             'topCommodities' => $topCommodities,
         ];
+    }
+
+    // ========== PETUGAS BEA CUKAI ANALYTICS ==========
+    private function getOfficersData(): array
+    {
+        // Daftar tahun yang tersedia dari seluruh shipment
+        $availableYears = Shipment::query()
+            ->select('created_at')
+            ->get()
+            ->map(fn ($s) => $s->created_at?->year)
+            ->filter()
+            ->unique()
+            ->push((int) now()->year)
+            ->unique()
+            ->sortDesc()
+            ->values();
+
+        // Tentukan rentang tanggal aktif untuk Tab Petugas
+        $dateFrom = null;
+        $dateTo = null;
+        $periodLabel = 'Semua Tahun';
+
+        if ($this->officerYear === 'period') {
+            $dateFrom = $this->startDate;
+            $dateTo = $this->endDate;
+            $periodLabel = Carbon::parse($this->startDate)->format('d M Y') . ' s/d ' . Carbon::parse($this->endDate)->format('d M Y');
+        } elseif ($this->officerYear !== '' && $this->officerYear !== 'all' && is_numeric($this->officerYear)) {
+            $yr = (int) $this->officerYear;
+            $dateFrom = "{$yr}-01-01";
+            $dateTo = "{$yr}-12-31";
+            $periodLabel = "Tahun {$yr}";
+        }
+
+        $baseQuery = Shipment::with('customer:id,company_name,customer_code')
+            ->whereIn('service_type', ['import', 'export'])
+            ->whereNotIn('status', ['cancel', 'cancelled'])
+            ->select([
+                'id',
+                'awb_number',
+                'customer_id',
+                'service_type',
+                'lane_status',
+                'status',
+                'commodity',
+                'customs_doc_officer',
+                'customs_goods_officer',
+                'created_at',
+            ]);
+
+        if ($dateFrom) {
+            $baseQuery->whereDate('created_at', '>=', $dateFrom);
+        }
+        if ($dateTo) {
+            $baseQuery->whereDate('created_at', '<=', $dateTo);
+        }
+        if (!empty($this->officerService)) {
+            $baseQuery->where('service_type', $this->officerService);
+        }
+        if (!empty($this->officerLane)) {
+            $baseQuery->where('lane_status', $this->officerLane);
+        }
+
+        $shipments = $baseQuery->orderByDesc('created_at')->get();
+
+        $totalEligibleShipments = $shipments->count();
+        $assignedShipmentIds = [];
+        $officersMap = [];
+        $monthNames = [
+            1 => 'Jan', 2 => 'Feb', 3 => 'Mar', 4 => 'Apr', 5 => 'Mei', 6 => 'Jun',
+            7 => 'Jul', 8 => 'Agu', 9 => 'Sep', 10 => 'Okt', 11 => 'Nov', 12 => 'Des',
+        ];
+
+        $monthlyOverall = [];
+        foreach ($monthNames as $mNum => $mLabel) {
+            $monthlyOverall[$mNum] = [
+                'month_num' => $mNum,
+                'label' => $mLabel,
+                'pfpd' => 0,
+                'ppde' => 0,
+                'goods' => 0,
+                'total' => 0,
+            ];
+        }
+
+        $registerEntry = function (string $rawName, string $roleKey, Shipment $shipment) use (&$officersMap, &$assignedShipmentIds, &$monthlyOverall, $monthNames) {
+            $cleanName = trim($rawName);
+            if ($cleanName === '') {
+                return;
+            }
+
+            $key = mb_strtolower($cleanName);
+            $assignedShipmentIds[$shipment->id] = true;
+            $service = strtolower((string) $shipment->service_type);
+            $lane = strtolower((string) $shipment->lane_status);
+            $monthNum = $shipment->created_at ? (int) $shipment->created_at->month : 0;
+
+            if (!isset($officersMap[$key])) {
+                $officersMap[$key] = [
+                    'name' => $cleanName,
+                    'shipment_ids' => [],
+                    'pfpd_count' => 0,
+                    'ppde_count' => 0,
+                    'goods_count' => 0,
+                    'import_count' => 0,
+                    'export_count' => 0,
+                    'green_count' => 0,
+                    'red_count' => 0,
+                    'last_handled_at' => $shipment->created_at,
+                    'last_awb' => $shipment->awb_number,
+                    'monthly' => array_fill_keys(array_keys($monthNames), 0),
+                    'shipments' => [],
+                ];
+            }
+
+            $entry = &$officersMap[$key];
+
+            // Jika nama yang tersimpan sebelumnya all-lowercase tapi ada entri dengan huruf kapital, pakai yang rapi
+            if (mb_strtolower($entry['name']) === $entry['name'] && mb_strtolower($cleanName) !== $cleanName) {
+                $entry['name'] = $cleanName;
+            }
+
+            if ($roleKey === 'pfpd') {
+                $entry['pfpd_count']++;
+                if ($monthNum >= 1 && $monthNum <= 12) {
+                    $monthlyOverall[$monthNum]['pfpd']++;
+                }
+            } elseif ($roleKey === 'ppde') {
+                $entry['ppde_count']++;
+                if ($monthNum >= 1 && $monthNum <= 12) {
+                    $monthlyOverall[$monthNum]['ppde']++;
+                }
+            } elseif ($roleKey === 'goods') {
+                $entry['goods_count']++;
+                if ($monthNum >= 1 && $monthNum <= 12) {
+                    $monthlyOverall[$monthNum]['goods']++;
+                }
+            }
+
+            // Hitung per shipment unik untuk total dokumen M2B, impor/ekspor, jalur, dan tren bulanan petugas
+            if (!isset($entry['shipment_ids'][$shipment->id])) {
+                $entry['shipment_ids'][$shipment->id] = true;
+                if ($service === 'import') {
+                    $entry['import_count']++;
+                } elseif ($service === 'export') {
+                    $entry['export_count']++;
+                }
+                if ($lane === 'green') {
+                    $entry['green_count']++;
+                } elseif ($lane === 'red') {
+                    $entry['red_count']++;
+                }
+                if ($monthNum >= 1 && $monthNum <= 12) {
+                    $entry['monthly'][$monthNum]++;
+                    $monthlyOverall[$monthNum]['total']++;
+                }
+            }
+
+            // Simpan catatan detail untuk drill-down
+            if (!isset($entry['shipments'][$shipment->id])) {
+                $entry['shipments'][$shipment->id] = [
+                    'id' => $shipment->id,
+                    'awb_number' => $shipment->awb_number,
+                    'created_at' => $shipment->created_at,
+                    'customer_name' => $shipment->customer->company_name ?? '-',
+                    'service_type' => $service,
+                    'lane_status' => $lane,
+                    'status' => $shipment->status,
+                    'commodity' => $shipment->commodity ?: '-',
+                    'roles' => [$roleKey],
+                ];
+            } else {
+                if (!in_array($roleKey, $entry['shipments'][$shipment->id]['roles'], true)) {
+                    $entry['shipments'][$shipment->id]['roles'][] = $roleKey;
+                }
+            }
+
+            if ($shipment->created_at && (!$entry['last_handled_at'] || $shipment->created_at->gt($entry['last_handled_at']))) {
+                $entry['last_handled_at'] = $shipment->created_at;
+                $entry['last_awb'] = $shipment->awb_number;
+            }
+        };
+
+        foreach ($shipments as $shipment) {
+            $service = strtolower((string) $shipment->service_type);
+            $docName = trim((string) ($shipment->customs_doc_officer ?? ''));
+            $goodsName = trim((string) ($shipment->customs_goods_officer ?? ''));
+
+            if ($docName !== '') {
+                $docRole = $service === 'export' ? 'ppde' : 'pfpd';
+                if ($this->officerRole === '' || $this->officerRole === $docRole) {
+                    $registerEntry($docName, $docRole, $shipment);
+                }
+            }
+
+            if ($goodsName !== '') {
+                if ($this->officerRole === '' || $this->officerRole === 'goods') {
+                    $registerEntry($goodsName, 'goods', $shipment);
+                }
+            }
+        }
+
+        $totalAssignedShipments = count($assignedShipmentIds);
+
+        // Konversi ke collection + filter pencarian nama petugas
+        $searchNeedle = mb_strtolower(trim((string) $this->officerSearch));
+        $officerStats = collect($officersMap)
+            ->map(function (array $entry) use ($totalAssignedShipments) {
+                $totalDocs = count($entry['shipment_ids']);
+                $roles = [];
+                if ($entry['pfpd_count'] > 0) $roles[] = 'PFPD';
+                if ($entry['ppde_count'] > 0) $roles[] = 'PPDE';
+                if ($entry['goods_count'] > 0) $roles[] = 'Pemeriksa Barang';
+
+                return [
+                    'name' => $entry['name'],
+                    'roles' => $roles,
+                    'total_shipments' => $totalDocs,
+                    'share_pct' => $totalAssignedShipments > 0 ? round(($totalDocs / $totalAssignedShipments) * 100, 1) : 0,
+                    'pfpd_count' => $entry['pfpd_count'],
+                    'ppde_count' => $entry['ppde_count'],
+                    'goods_count' => $entry['goods_count'],
+                    'import_count' => $entry['import_count'],
+                    'export_count' => $entry['export_count'],
+                    'green_count' => $entry['green_count'],
+                    'red_count' => $entry['red_count'],
+                    'last_handled_at' => $entry['last_handled_at'],
+                    'last_awb' => $entry['last_awb'],
+                    'monthly' => $entry['monthly'],
+                    'shipments' => array_values($entry['shipments']),
+                ];
+            })
+            ->when($searchNeedle !== '', fn ($col) => $col->filter(fn ($row) => str_contains(mb_strtolower($row['name']), $searchNeedle)))
+            ->sortByDesc('total_shipments')
+            ->values();
+
+        // Detail petugas yang sedang dipilih untuk drill-down
+        $selectedOfficerDetail = null;
+        if ($this->selectedOfficer !== '') {
+            $selectedKey = mb_strtolower(trim($this->selectedOfficer));
+            $selectedOfficerDetail = $officerStats->first(fn ($row) => mb_strtolower($row['name']) === $selectedKey);
+        }
+
+        $topOfficer = $officerStats->first();
+
+        $officerSummary = [
+            'period_label' => $periodLabel,
+            'date_from' => $dateFrom,
+            'date_to' => $dateTo,
+            'total_officers' => $officerStats->count(),
+            'total_eligible_shipments' => $totalEligibleShipments,
+            'total_assigned_shipments' => $totalAssignedShipments,
+            'coverage_pct' => $totalEligibleShipments > 0 ? round(($totalAssignedShipments / $totalEligibleShipments) * 100, 1) : 0,
+            'pfpd_total' => $officerStats->sum('pfpd_count'),
+            'ppde_total' => $officerStats->sum('ppde_count'),
+            'goods_total' => $officerStats->sum('goods_count'),
+            'top_officer_name' => $topOfficer['name'] ?? '-',
+            'top_officer_count' => $topOfficer['total_shipments'] ?? 0,
+        ];
+
+        return [
+            'officerStats' => $officerStats,
+            'officerSummary' => $officerSummary,
+            'officerMonthlyTrend' => array_values($monthlyOverall),
+            'officerAvailableYears' => $availableYears,
+            'selectedOfficerDetail' => $selectedOfficerDetail,
+            'officerMonthNames' => $monthNames,
+        ];
+    }
+
+    private function exportOfficersCSV()
+    {
+        $data = $this->getOfficersData();
+        $summary = $data['officerSummary'];
+        $slug = preg_replace('/[^A-Za-z0-9_-]+/', '_', $summary['period_label']);
+        $filename = 'Laporan_Petugas_BC_' . $slug . '.csv';
+
+        return response()->streamDownload(function () use ($data, $summary) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Statistik Petugas Bea Cukai - Portal M2B']);
+            fputcsv($handle, ['Periode', $summary['period_label']]);
+            fputcsv($handle, ['Total Petugas Unik', $summary['total_officers']]);
+            fputcsv($handle, ['Total Dokumen M2B Tercatat', $summary['total_assigned_shipments'] . ' dari ' . $summary['total_eligible_shipments'] . ' (' . $summary['coverage_pct'] . '%)']);
+            fputcsv($handle, []);
+
+            fputcsv($handle, [
+                'Peringkat',
+                'Nama Petugas',
+                'Peran',
+                'Total Dokumen M2B',
+                'Porsi (%)',
+                'PFPD (Impor)',
+                'PPDE (Ekspor)',
+                'Pemeriksa Barang',
+                'Jalur Hijau',
+                'Jalur Merah',
+                'Terakhir Menangani',
+                'AWB Terakhir',
+            ]);
+
+            foreach ($data['officerStats'] as $idx => $row) {
+                fputcsv($handle, [
+                    $idx + 1,
+                    $row['name'],
+                    implode(' / ', $row['roles']),
+                    $row['total_shipments'],
+                    $row['share_pct'] . '%',
+                    $row['pfpd_count'],
+                    $row['ppde_count'],
+                    $row['goods_count'],
+                    $row['green_count'],
+                    $row['red_count'],
+                    $row['last_handled_at'] ? $row['last_handled_at']->format('d/m/Y') : '-',
+                    $row['last_awb'] ?? '-',
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
     }
 }
