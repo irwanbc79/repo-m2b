@@ -678,13 +678,14 @@
                                 <div @if($canEditOfficer) wire:click="openOfficerModal({{ $shipment->id }})" @endif
                                      class="space-y-1 {{ $canEditOfficer ? 'cursor-pointer group rounded-lg p-1 -m-1 hover:bg-blue-50/70 transition' : '' }}"
                                      title="{{ $canEditOfficer ? 'Klik untuk isi / ubah Petugas Bea Cukai' : '' }}">
-                                    {{-- Field 1: Pemeriksa Dokumen (Jalur Hijau & Merah) --}}
+                                    {{-- Field 1: Pemeriksa Dokumen (Impor = PFPD, Ekspor = PPDE) --}}
+                                    @php $docOfficerRoleCode = strtolower($shipment->service_type ?? '') === 'export' ? 'PPDE' : 'PFPD'; @endphp
                                     <div class="flex items-center gap-1 text-[11px] leading-tight">
-                                        <span class="shrink-0 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-slate-100 text-slate-600">Dok</span>
+                                        <span class="shrink-0 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-slate-100 text-slate-600">{{ $docOfficerRoleCode }}</span>
                                         @if($shipment->customs_doc_officer)
                                             <span class="font-semibold text-slate-800 truncate group-hover:text-blue-700">{{ $shipment->customs_doc_officer }}</span>
                                         @else
-                                            <span class="text-[10px] text-slate-400 italic group-hover:text-blue-600">{{ $canEditOfficer ? '+ Isi PFPD' : '—' }}</span>
+                                            <span class="text-[10px] text-slate-400 italic group-hover:text-blue-600">{{ $canEditOfficer ? '+ Isi ' . $docOfficerRoleCode : '—' }}</span>
                                         @endif
                                     </div>
                                     {{-- Field 2: Pemeriksa Barang (Khusus Jalur Merah) --}}
@@ -1775,10 +1776,10 @@
             <form wire:submit.prevent="saveOfficers" class="p-5 space-y-4">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 mb-1">
-                        📄 Pemeriksa Dokumen (PFPD)
+                        📄 {{ $officerService === 'export' ? 'Pejabat Pemeriksa Dokumen Ekspor (PPDE)' : 'Pemeriksa Dokumen (PFPD)' }}
                     </label>
                     <input type="text" wire:model="customsDocOfficer" list="known-doc-officers"
-                           placeholder="Ketik / pilih nama Pemeriksa Dokumen..."
+                           placeholder="{{ $officerService === 'export' ? 'Ketik / pilih nama PPDE...' : 'Ketik / pilih nama PFPD...' }}"
                            class="w-full rounded-lg border-slate-300 text-sm focus:border-m2b-primary focus:ring-m2b-primary">
                     <datalist id="known-doc-officers">
                         @foreach($this->knownDocOfficers as $name)
