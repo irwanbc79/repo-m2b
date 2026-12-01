@@ -333,4 +333,71 @@ class LinkedShipmentDossierTest extends TestCase
             ->assertSee('SPBL-88/KPU/2026')
             ->assertDontSee('REG-001');
     }
+
+    public function test_shipment_management_saves_and_searches_customs_officers_for_green_and_red_lanes(): void
+    {
+        $staff = User::factory()->create([
+            'role' => 'staff_ppjk',
+            'roles' => ['staff_ppjk'],
+            'is_active' => true,
+        ]);
+        [, $customer] = $this->createCustomerWithUser('CUST-OFC-01', 'PT Gunung Mas');
+
+        $redImport = Shipment::create([
+            'customer_id' => $customer->id,
+            'awb_number' => 'IMP-RED-001',
+            'service_type' => 'import',
+            'shipment_type' => 'sea',
+            'lane_status' => 'red',
+            'origin' => 'Qingdao',
+            'destination' => 'Belawan',
+            'status' => Shipment::STATUS_IN_PROGRESS,
+        ]);
+
+        $greenExport = Shipment::create([
+            'customer_id' => $customer->id,
+            'awb_number' => 'EXP-GRN-001',
+            'service_type' => 'export',
+            'shipment_type' => 'air',
+            'lane_status' => 'green',
+            'origin' => 'Kualanamu',
+            'destination' => 'Malaysia',
+            'status' => Shipment::STATUS_IN_PROGRESS,
+        ]);
+
+        // Jalur Merah: simpan Pemeriksa Dokumen + Pemeriksa Barang
+        Livewire::actingAs($staff)
+            ->test(\App\Livewire\Admin\ShipmentManagement::class)
+            ->call('openOfficerModal', $redImport->id)
+            ->assertSet('showOfficerModal', true)
+            ->assertSet('officerLane', 'red')
+            ->set('customsDocOfficer', 'Budi Santoso')
+            ->set('customsGoodsOfficer', 'Andi Pratama')
+            ->call('saveOfficers')
+            ->assertHasNoErrors();
+
+        $redImport->refresh();
+        $this->assertSame('Budi Santoso', $redImport->customs_doc_officer);
+        $this->assertSame('Andi Pratama', $redImport->customs_goods_officer);
+
+        // Jalur Hijau: simpan Pemeriksa Dokumen saja
+        Livewire::actingAs($staff)
+            ->test(\App\Livewire\Admin\ShipmentManagement::class)
+            ->call('openOfficerModal', $greenExport->id)
+            ->assertSet('officerLane', 'green')
+            ->set('customsDocOfficer', 'Siti Rahma')
+            ->call('saveOfficers')
+            ->assertHasNoErrors();
+
+        $greenExport->refresh();
+        $this->assertSame('Siti Rahma', $greenExport->customs_doc_officer);
+        $this->assertNull($greenExport->customs_goods_officer);
+
+        // Search berdasarkan nama Pemeriksa Barang menemukan shipment terkait
+        Livewire::actingAs($staff)
+            ->test(\App\Livewire\Admin\ShipmentManagement::class)
+            ->set('search', 'Andi Pratama')
+            ->assertSee('RED-001')
+            ->assertDontSee('GRN-001');
+    }
 }

@@ -175,6 +175,15 @@ class ShipmentManagement extends Component
     public $printDoAlamatBongkar = '';
     public $printDoNamaPenerima = '';
 
+    // Modal Quick-Edit Petugas BC (Internal M2B: Pemeriksa Dokumen & Pemeriksa Barang)
+    public $showOfficerModal = false;
+    public $officerShipmentId = null;
+    public $officerShipmentRef = '';
+    public $officerLane = '';
+    public $officerService = '';
+    public $customsDocOfficer = '';
+    public $customsGoodsOfficer = '';
+
     protected $queryString = ['search', 'filterStatus', 'filterCustomer', 'filterServiceType', 'filterLaneStatus', 'filterCustomsRegime', 'filterCustomerData', 'sortField', 'sortDirection'];
 
     public function canAccess(): bool
@@ -325,6 +334,8 @@ class ShipmentManagement extends Component
                           ->orWhere('destination', 'like', $searchTerm)
                           ->orWhere('commodity', 'like', $searchTerm)
                           ->orWhere('customs_reference_number', 'like', $searchTerm)
+                          ->orWhere('customs_doc_officer', 'like', $searchTerm)
+                          ->orWhere('customs_goods_officer', 'like', $searchTerm)
                           ->orWhereHas('customer', function($c) use ($searchTerm) {
                               $c->where('company_name', 'like', $searchTerm)
                                 ->orWhere('customer_code', 'like', $searchTerm);
@@ -828,7 +839,7 @@ class ShipmentManagement extends Component
         abort_unless($this->canAccess(), 403, 'Anda tidak memiliki izin untuk mengunduh data pengiriman.');
         $shipments = $this->getShipmentsQuery()->get();
 
-        $csvContent = "AWB Number,Customer,Origin,Destination,Service,Customs Regime,Linked Parent AWB,Customs Ref (SPBL/SKEP),Customs Deadline,Type,Mode,Status,Weight (Kg),Volume (CBM),Pieces,ETA,Created\n";
+        $csvContent = "AWB Number,Customer,Origin,Destination,Service,Customs Regime,Linked Parent AWB,Customs Ref (SPBL/SKEP),Customs Deadline,Pemeriksa Dokumen,Pemeriksa Barang,Type,Mode,Status,Weight (Kg),Volume (CBM),Pieces,ETA,Created\n";
 
         foreach ($shipments as $s) {
             $csvContent .= implode(',', [
@@ -841,6 +852,8 @@ class ShipmentManagement extends Component
                 $s->parentShipment?->awb_number ?? '-',
                 '"' . str_replace('"', '""', $s->customs_reference_number ?? '-') . '"',
                 $s->customs_deadline_at ? $s->customs_deadline_at->format('Y-m-d') : '-',
+                '"' . str_replace('"', '""', $s->customs_doc_officer ?? '-') . '"',
+                '"' . str_replace('"', '""', $s->customs_goods_officer ?? '-') . '"',
                 $s->shipment_type,
                 $s->container_mode ?? '-',
                 $s->status,
@@ -1025,6 +1038,83 @@ class ShipmentManagement extends Component
     }
 
     // === MODAL CETAK SURAT JALAN ===
+    public function getKnownDocOfficersProperty()
+    {
+        return Shipment::query()
+            ->whereNotNull('customs_doc_officer')
+            ->where('customs_doc_officer', '!=', '')
+            ->distinct()
+            ->orderBy('customs_doc_officer')
+            ->limit(50)
+            ->pluck('customs_doc_officer');
+    }
+
+    public function getKnownGoodsOfficersProperty()
+    {
+        return Shipment::query()
+            ->whereNotNull('customs_goods_officer')
+            ->where('customs_goods_officer', '!=', '')
+            ->distinct()
+            ->orderBy('customs_goods_officer')
+            ->limit(50)
+            ->pluck('customs_goods_officer');
+    }
+
+    public function openOfficerModal(int $shipmentId): void
+    {
+        abort_unless($this->canManage(), 403, 'Anda tidak memiliki izin mengubah data petugas BC.');
+        $shipment = Shipment::findOrFail($shipmentId);
+        $lane = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
+
+        $this->resetValidation(['customsDocOfficer', 'customsGoodsOfficer']);
+        $this->officerShipmentId = $shipment->id;
+        $this->officerShipmentRef = (string) $shipment->awb_number;
+        $this->officerLane = (string) ($lane ?? '');
+        $this->officerService = strtolower((string) ($shipment->service_type ?? ''));
+        $this->customsDocOfficer = (string) ($shipment->customs_doc_officer ?? '');
+        $this->customsGoodsOfficer = (string) ($shipment->customs_goods_officer ?? '');
+        $this->showOfficerModal = true;
+    }
+
+    public function closeOfficerModal(): void
+    {
+        $this->showOfficerModal = false;
+        $this->officerShipmentId = null;
+        $this->customsDocOfficer = '';
+        $this->customsGoodsOfficer = '';
+    }
+
+    public function saveOfficers(): void
+    {
+        abort_unless($this->canManage(), 403, 'Anda tidak memiliki izin menyimpan data petugas BC.');
+
+        $this->validate([
+            'customsDocOfficer'   => 'nullable|string|max:120',
+            'customsGoodsOfficer' => 'nullable|string|max:120',
+        ]);
+
+        $shipment = Shipment::findOrFail($this->officerShipmentId);
+        $lane = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
+
+        $docOfficer = trim((string) $this->customsDocOfficer) ?: null;
+        $goodsOfficer = ($lane === 'red') ? (trim((string) $this->customsGoodsOfficer) ?: null) : $shipment->customs_goods_officer;
+
+        $shipment->update([
+            'customs_doc_officer'   => $docOfficer,
+            'customs_goods_officer' => $goodsOfficer,
+        ]);
+
+        ActivityLog::record(
+            'Shipment',
+            'UPDATE PETUGAS BC',
+            $shipment->awb_number,
+            'Pemeriksa Dokumen: ' . ($docOfficer ?: '-') . ($lane === 'red' ? ' | Pemeriksa Barang: ' . ($goodsOfficer ?: '-') : '')
+        );
+
+        $this->closeOfficerModal();
+        session()->flash('message', 'Data Petugas BC berhasil disimpan untuk #' . $shipment->awb_number . '.');
+    }
+
     public function openPrintDoModal($shipmentId)
     {
         abort_unless($this->canManage(), 403, 'Anda tidak memiliki izin untuk mencetak surat jalan.');

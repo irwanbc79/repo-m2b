@@ -386,6 +386,7 @@
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">HS Code / Description</th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Est. Tiba / Berangkat</th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Docs</th>
+                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Petugas</th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Status</th>
                         <th class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase">Aksi</th>
                     </tr>
@@ -664,6 +665,43 @@
                                 <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
                                 {{ $docCount }}
                             </span>
+                        </td>
+                        {{-- Kolom PETUGAS (1 kolom menampung Pemeriksa Dokumen & Pemeriksa Barang sesuai Jalur Hijau/Merah) --}}
+                        <td class="px-3 py-3 max-w-[165px]">
+                            @php
+                                $officerLaneVal = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
+                                $isCustomsFlow = in_array(strtolower($shipment->service_type ?? ''), ['import', 'export'], true);
+                                $showOfficerCell = $isCustomsFlow && in_array($officerLaneVal, ['green', 'red'], true);
+                                $canEditOfficer = $this->canManage();
+                            @endphp
+                            @if($showOfficerCell)
+                                <div @if($canEditOfficer) wire:click="openOfficerModal({{ $shipment->id }})" @endif
+                                     class="space-y-1 {{ $canEditOfficer ? 'cursor-pointer group rounded-lg p-1 -m-1 hover:bg-blue-50/70 transition' : '' }}"
+                                     title="{{ $canEditOfficer ? 'Klik untuk isi / ubah Petugas Bea Cukai' : '' }}">
+                                    {{-- Field 1: Pemeriksa Dokumen (Jalur Hijau & Merah) --}}
+                                    <div class="flex items-center gap-1 text-[11px] leading-tight">
+                                        <span class="shrink-0 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-slate-100 text-slate-600">Dok</span>
+                                        @if($shipment->customs_doc_officer)
+                                            <span class="font-semibold text-slate-800 truncate group-hover:text-blue-700">{{ $shipment->customs_doc_officer }}</span>
+                                        @else
+                                            <span class="text-[10px] text-slate-400 italic group-hover:text-blue-600">{{ $canEditOfficer ? '+ Isi PFPD' : '—' }}</span>
+                                        @endif
+                                    </div>
+                                    {{-- Field 2: Pemeriksa Barang (Khusus Jalur Merah) --}}
+                                    @if($officerLaneVal === 'red')
+                                    <div class="flex items-center gap-1 text-[11px] leading-tight">
+                                        <span class="shrink-0 text-[9px] font-bold uppercase px-1 py-0.5 rounded bg-rose-100 text-rose-700">Brg</span>
+                                        @if($shipment->customs_goods_officer)
+                                            <span class="font-semibold text-slate-800 truncate group-hover:text-blue-700">{{ $shipment->customs_goods_officer }}</span>
+                                        @else
+                                            <span class="text-[10px] text-rose-400 italic group-hover:text-rose-600">{{ $canEditOfficer ? '+ Isi Fisik' : '—' }}</span>
+                                        @endif
+                                    </div>
+                                    @endif
+                                </div>
+                            @else
+                                <span class="text-xs text-gray-300">—</span>
+                            @endif
                         </td>
                         <td class="px-4 py-3">
                             @php
@@ -1719,4 +1757,70 @@
             </div>
         </div>
     </div>
+
+    {{-- MODAL: QUICK-EDIT PETUGAS BC (PEMERIKSA DOKUMEN & PEMERIKSA BARANG) --}}
+    @if($showOfficerModal)
+    <div class="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-200" style="position: relative; z-index: 10;">
+            <div class="bg-m2b-primary px-5 py-4 text-white flex items-center justify-between">
+                <div>
+                    <h3 class="font-black text-sm">👮 Petugas Pemeriksa Bea Cukai</h3>
+                    <p class="text-[11px] text-blue-200 mt-0.5 font-mono">
+                        #{{ $officerShipmentRef }} · {{ strtoupper($officerService) }} · {{ $officerLane === 'red' ? '🟥 Jalur Merah' : '🟩 Jalur Hijau' }}
+                    </p>
+                </div>
+                <button type="button" wire:click="closeOfficerModal" class="text-blue-200 hover:text-white text-xl leading-none">&times;</button>
+            </div>
+
+            <form wire:submit.prevent="saveOfficers" class="p-5 space-y-4">
+                <div>
+                    <label class="block text-xs font-bold text-slate-700 mb-1">
+                        📄 Pemeriksa Dokumen (PFPD)
+                    </label>
+                    <input type="text" wire:model="customsDocOfficer" list="known-doc-officers"
+                           placeholder="Ketik / pilih nama Pemeriksa Dokumen..."
+                           class="w-full rounded-lg border-slate-300 text-sm focus:border-m2b-primary focus:ring-m2b-primary">
+                    <datalist id="known-doc-officers">
+                        @foreach($this->knownDocOfficers as $name)
+                            <option value="{{ $name }}"></option>
+                        @endforeach
+                    </datalist>
+                    @error('customsDocOfficer') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+
+                @if($officerLane === 'red')
+                <div>
+                    <label class="block text-xs font-bold text-rose-700 mb-1">
+                        🔍 Pemeriksa Barang (Fisik / Behandle)
+                    </label>
+                    <input type="text" wire:model="customsGoodsOfficer" list="known-goods-officers"
+                           placeholder="Ketik / pilih nama Pemeriksa Barang..."
+                           class="w-full rounded-lg border-rose-300 text-sm focus:border-rose-500 focus:ring-rose-500">
+                    <datalist id="known-goods-officers">
+                        @foreach($this->knownGoodsOfficers as $name)
+                            <option value="{{ $name }}"></option>
+                        @endforeach
+                    </datalist>
+                    @error('customsGoodsOfficer') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                @endif
+
+                <p class="text-[10px] text-slate-400">
+                    Catatan internal tim PPJK M2B (tidak tampil di Portal Customer). Nama yang pernah diinput otomatis muncul sebagai saran.
+                </p>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" wire:click="closeOfficerModal"
+                            class="px-4 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition">
+                        Batal
+                    </button>
+                    <button type="submit" wire:loading.attr="disabled"
+                            class="px-4 py-2 text-xs font-bold text-white bg-m2b-primary hover:bg-blue-900 rounded-lg transition">
+                        Simpan Petugas
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+    @endif
 </div>

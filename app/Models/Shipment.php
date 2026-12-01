@@ -25,6 +25,8 @@ class Shipment extends Model
         'customs_regime',
         'status',
         'lane_status',
+        'customs_doc_officer',
+        'customs_goods_officer',
         'origin',
         'destination',
         'shipper_name',
