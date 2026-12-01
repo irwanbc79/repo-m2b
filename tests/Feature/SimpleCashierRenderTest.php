@@ -165,4 +165,39 @@ class SimpleCashierRenderTest extends TestCase
         \Illuminate\Support\Facades\Storage::disk('public')->assertExists($trx->proof_file);
         $this->assertSame(\App\Models\CashTransaction::STATUS_APPROVED, $trx->approval_status);
     }
+
+    public function test_accounting_bisa_edit_nominal_transaksi_disetujui_dengan_alasan_dan_sinkron_jurnal(): void
+    {
+        $trx = $this->buatTransaksiPending();
+        $service = app(\App\Services\CashierService::class);
+        $service->approveTransaction($trx, $this->accounting->id, 'Disetujui awal');
+        $trx->refresh();
+
+        // Ubah nominal tanpa alasan harus ditolak validasi
+        Livewire::actingAs($this->accounting)
+            ->test(\App\Livewire\Admin\SimpleCashier::class)
+            ->call('openApprovedMetaModal', $trx->id)
+            ->set('approvedMetaAmount', 275000)
+            ->set('approvedMetaReason', '')
+            ->call('saveApprovedMeta')
+            ->assertHasErrors(['approvedMetaReason']);
+
+        // Ubah nominal dengan alasan valid -> CashTransaction & JournalItem ikut sinkron
+        Livewire::actingAs($this->accounting)
+            ->test(\App\Livewire\Admin\SimpleCashier::class)
+            ->call('openApprovedMetaModal', $trx->id)
+            ->set('approvedMetaAmount', 275000)
+            ->set('approvedMetaReason', 'Koreksi sesuai mutasi rekening bank')
+            ->set('approvedMetaDescription', 'Pelunasan dikoreksi')
+            ->call('saveApprovedMeta')
+            ->assertHasNoErrors();
+
+        $trx->refresh();
+        $this->assertEquals(275000.0, (float) $trx->amount);
+        $this->assertSame('Pelunasan dikoreksi', $trx->description);
+
+        $journal = $trx->journal()->with('items')->firstOrFail();
+        $this->assertEquals(275000.0, (float) $journal->items->sum('debit'));
+        $this->assertEquals(275000.0, (float) $journal->items->sum('credit'));
+    }
 }

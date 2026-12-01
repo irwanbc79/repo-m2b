@@ -1571,8 +1571,10 @@
     <div class="w-full max-w-md rounded-xl bg-white shadow-xl overflow-hidden" style="position: relative; z-index: 10;">
         <div class="flex items-center justify-between border-b px-5 py-4 bg-indigo-950 text-white">
             <div>
-                <h3 class="text-sm font-bold">📎 Edit Keterangan &amp; Bukti Transaksi</h3>
-                <p class="text-[11px] text-indigo-200 mt-0.5">Nominal, tanggal, dan jurnal tetap terkunci untuk keamanan audit.</p>
+                <h3 class="text-sm font-bold">📎 Edit Transaksi Disetujui</h3>
+                <p class="text-[11px] text-indigo-200 mt-0.5">
+                    {{ $this->canVerify() ? 'Perubahan nominal otomatis menyinkronkan jurnal & tercatat di Audit Log.' : 'Nominal, tanggal, dan jurnal tetap terkunci untuk keamanan audit.' }}
+                </p>
             </div>
             <button type="button" wire:click="closeApprovedMetaModal" class="text-indigo-200 hover:text-white text-xl leading-none">&times;</button>
         </div>
@@ -1584,10 +1586,33 @@
                     <span class="font-bold text-slate-800">{{ $approvedMetaDate }} · {{ $approvedMetaType }}</span>
                 </div>
                 <div class="text-right">
-                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Nominal (Terkunci 🔒)</span>
-                    <span class="font-black text-slate-900">Rp {{ number_format($approvedMetaAmount, 0, ',', '.') }}</span>
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Nominal Sebelumnya</span>
+                    <span class="font-black text-slate-900">Rp {{ number_format($approvedMetaOriginalAmount, 0, ',', '.') }}</span>
                 </div>
             </div>
+
+            @if($this->canVerify())
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Nominal (Rp) <span class="text-red-500">*</span></label>
+                <div class="relative">
+                    <span class="absolute left-3 top-2 text-xs font-bold text-gray-400">Rp</span>
+                    <input type="number" step="0.01" wire:model.live="approvedMetaAmount"
+                           class="w-full rounded-lg border-gray-300 pl-9 pr-3 py-2 text-sm font-bold text-slate-900 shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500">
+                </div>
+                @error('approvedMetaAmount') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+
+                @if(abs((float)$approvedMetaAmount - (float)$approvedMetaOriginalAmount) > 0.001)
+                <div class="mt-2.5 p-2.5 rounded-lg bg-amber-50 border border-amber-200">
+                    <label class="block text-xs font-bold text-amber-900 mb-1">Alasan Perubahan Nominal <span class="text-red-500">*</span></label>
+                    <input type="text" wire:model="approvedMetaReason"
+                           placeholder="Contoh: salah ketik nominal, sesuai mutasi bank"
+                           class="w-full rounded-lg border-amber-300 bg-white text-xs py-1.5 px-2.5 focus:border-amber-500 focus:ring-amber-500">
+                    <p class="text-[10px] text-amber-700 mt-1">Jurnal Umum &amp; saldo akun akan otomatis diperbarui sesuai nominal baru dan tercatat di Audit Log.</p>
+                    @error('approvedMetaReason') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+                </div>
+                @endif
+            </div>
+            @endif
 
             <div>
                 <label class="block text-xs font-semibold text-gray-700 mb-1">Keterangan / Catatan Transaksi <span class="text-red-500">*</span></label>
