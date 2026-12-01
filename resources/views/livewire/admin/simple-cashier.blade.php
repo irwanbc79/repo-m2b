@@ -1202,10 +1202,16 @@
                                 @endif
 
                                 @if($isLocked)
-                                <span class="inline-flex items-center gap-1 text-[11px] text-gray-400 px-1" title="Sudah diverifikasi — koreksi lewat jurnal balik">
+                                <span class="inline-flex items-center gap-1 text-[11px] text-gray-400 px-1" title="Nominal &amp; jurnal terkunci karena sudah diverifikasi">
                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></svg>
-                                    terkunci
                                 </span>
+                                @if($this->canInput())
+                                <button wire:click="openApprovedMetaModal({{ $trx['id'] }})"
+                                        class="p-1.5 text-indigo-600 hover:bg-indigo-100 rounded-lg transition"
+                                        title="Edit Keterangan / Bukti (nominal &amp; jurnal tetap terkunci)">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg>
+                                </button>
+                                @endif
                                 @else
                                 <button wire:click="editTransaction({{ $trx['id'] }})" class="p-1.5 text-blue-600 hover:bg-blue-100 rounded-lg transition" title="Edit"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"/></svg></button>
                                 <button wire:click="removeTransaction({{ $trx['id'] }})" class="p-1.5 text-red-600 hover:bg-red-100 rounded-lg transition" title="Hapus"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg></button>
@@ -1555,6 +1561,69 @@
                 <span wire:loading wire:target="submitApproveNoProof">Memproses...</span>
             </button>
         </div>
+    </div>
+</div>
+@endif
+
+{{-- MODAL: OPSI A — EDIT KETERANGAN & BUKTI TRANSAKSI DISETUJUI --}}
+@if($showApprovedMetaModal)
+<div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+    <div class="w-full max-w-md rounded-xl bg-white shadow-xl overflow-hidden" style="position: relative; z-index: 10;">
+        <div class="flex items-center justify-between border-b px-5 py-4 bg-indigo-950 text-white">
+            <div>
+                <h3 class="text-sm font-bold">📎 Edit Keterangan &amp; Bukti Transaksi</h3>
+                <p class="text-[11px] text-indigo-200 mt-0.5">Nominal, tanggal, dan jurnal tetap terkunci untuk keamanan audit.</p>
+            </div>
+            <button type="button" wire:click="closeApprovedMetaModal" class="text-indigo-200 hover:text-white text-xl leading-none">&times;</button>
+        </div>
+
+        <form wire:submit.prevent="saveApprovedMeta" class="px-5 py-4 space-y-4">
+            <div class="grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs">
+                <div>
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Tanggal &amp; Jenis</span>
+                    <span class="font-bold text-slate-800">{{ $approvedMetaDate }} · {{ $approvedMetaType }}</span>
+                </div>
+                <div class="text-right">
+                    <span class="text-[10px] font-bold uppercase text-slate-400 block">Nominal (Terkunci 🔒)</span>
+                    <span class="font-black text-slate-900">Rp {{ number_format($approvedMetaAmount, 0, ',', '.') }}</span>
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">Keterangan / Catatan Transaksi <span class="text-red-500">*</span></label>
+                <textarea wire:model="approvedMetaDescription" rows="3"
+                          class="w-full rounded-lg border-gray-300 text-sm shadow-sm focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500"
+                          placeholder="Tulis keterangan transaksi yang jelas..."></textarea>
+                @error('approvedMetaDescription') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            </div>
+
+            <div>
+                <label class="block text-xs font-semibold text-gray-700 mb-1">
+                    Lampiran Bukti Transfer / Kwitansi (Opsional)
+                </label>
+                @if($approvedMetaCurrentProof)
+                    <p class="text-[11px] text-emerald-700 mb-1.5">Bukti saat ini: <span class="font-mono font-semibold">{{ $approvedMetaCurrentProof }}</span></p>
+                @else
+                    <p class="text-[11px] text-amber-600 mb-1.5">Belum ada file bukti terlampir.</p>
+                @endif
+                <input type="file" wire:model="approvedMetaNewProof" accept=".jpg,.jpeg,.png,.webp,.pdf"
+                       class="block w-full text-xs text-gray-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100">
+                <p class="text-[10px] text-gray-400 mt-1">JPG, PNG, WEBP, atau PDF (maks. 5 MB). Kosongkan jika tidak ingin mengganti bukti.</p>
+                @error('approvedMetaNewProof') <p class="mt-1 text-xs text-red-600">{{ $message }}</p> @enderror
+            </div>
+
+            <div class="flex justify-end gap-2 pt-3 border-t border-gray-100">
+                <button type="button" wire:click="closeApprovedMetaModal"
+                        class="rounded-lg bg-gray-100 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-200 transition">
+                    Batal
+                </button>
+                <button type="submit" wire:loading.attr="disabled" wire:target="saveApprovedMeta,approvedMetaNewProof"
+                        class="rounded-lg bg-indigo-700 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-800 transition disabled:opacity-60">
+                    <span wire:loading.remove wire:target="saveApprovedMeta">Simpan Perubahan</span>
+                    <span wire:loading wire:target="saveApprovedMeta">Menyimpan...</span>
+                </button>
+            </div>
+        </form>
     </div>
 </div>
 @endif

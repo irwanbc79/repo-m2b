@@ -114,6 +114,16 @@ class SimpleCashier extends Component
     public $showUploadProofModal = false;
     public $uploadProofId = null;
     public $proofAttachment;
+
+    // Opsi A: Edit catatan & bukti non-nominal pada transaksi yang sudah disetujui
+    public $showApprovedMetaModal = false;
+    public $approvedMetaId = null;
+    public $approvedMetaDate = '';
+    public $approvedMetaAmount = 0;
+    public $approvedMetaType = '';
+    public $approvedMetaDescription = '';
+    public $approvedMetaCurrentProof = null;
+    public $approvedMetaNewProof;
     
     protected $cashierService;
     
@@ -412,6 +422,78 @@ class SimpleCashier extends Component
         $this->dispatch('scroll-to-form');
         
         session()->flash('info', 'Mode Edit - Ubah data dan klik Simpan untuk update');
+    }
+
+    /**
+     * Opsi A: Buka modal edit keterangan & lampiran bukti untuk transaksi yang sudah disetujui.
+     * Nominal, tanggal, akun kas, kategori, dan jurnal tetap terkunci agar pembukuan aman.
+     */
+    public function openApprovedMetaModal(int $id): void
+    {
+        abort_unless($this->canInput(), 403, 'Akses ditolak.');
+        $transaction = CashTransaction::findOrFail($id);
+
+        $this->resetValidation(['approvedMetaDescription', 'approvedMetaNewProof']);
+        $this->approvedMetaId = $transaction->id;
+        $this->approvedMetaDate = $transaction->transaction_date ? $transaction->transaction_date->format('d M Y') : '-';
+        $this->approvedMetaAmount = (float) $transaction->amount;
+        $this->approvedMetaType = $transaction->type === 'in' ? 'Kas Masuk' : 'Kas Keluar';
+        $this->approvedMetaDescription = (string) ($transaction->description ?? '');
+        $this->approvedMetaCurrentProof = $transaction->proof_file ? basename($transaction->proof_file) : null;
+        $this->approvedMetaNewProof = null;
+        $this->showApprovedMetaModal = true;
+    }
+
+    public function closeApprovedMetaModal(): void
+    {
+        $this->showApprovedMetaModal = false;
+        $this->approvedMetaId = null;
+        $this->approvedMetaDescription = '';
+        $this->approvedMetaCurrentProof = null;
+        $this->approvedMetaNewProof = null;
+    }
+
+    public function saveApprovedMeta(): void
+    {
+        abort_unless($this->canInput(), 403, 'Akses ditolak.');
+
+        $this->validate([
+            'approvedMetaDescription' => 'required|string|max:500',
+            'approvedMetaNewProof'    => 'nullable|file|mimes:jpg,jpeg,png,pdf,webp|max:5120',
+        ], [
+            'approvedMetaDescription.required' => 'Keterangan transaksi tidak boleh kosong.',
+            'approvedMetaNewProof.mimes'       => 'Lampiran bukti harus berupa JPG, PNG, WEBP, atau PDF.',
+            'approvedMetaNewProof.max'         => 'Ukuran file bukti maksimal 5 MB.',
+        ]);
+
+        $transaction = CashTransaction::findOrFail($this->approvedMetaId);
+        $oldDesc = (string) ($transaction->description ?? '');
+        $newDesc = trim($this->approvedMetaDescription);
+
+        $updates = ['description' => $newDesc];
+        $proofChanged = false;
+
+        if ($this->approvedMetaNewProof) {
+            if ($transaction->proof_file && Storage::disk('public')->exists($transaction->proof_file)) {
+                Storage::disk('public')->delete($transaction->proof_file);
+            }
+            $updates['proof_file'] = $this->approvedMetaNewProof->store('cash-transactions', 'public');
+            $proofChanged = true;
+        }
+
+        // Hanya ubah description & proof_file — nominal, tanggal, akun, dan jurnal TIDAK disentuh.
+        $transaction->update($updates);
+
+        \App\Models\ActivityLog::record(
+            'Cashier',
+            'EDIT_APPROVED_META',
+            'TRX-' . $transaction->id,
+            "Edit keterangan/bukti transaksi disetujui: '{$oldDesc}' -> '{$newDesc}'" . ($proofChanged ? ' (+ ganti/upload bukti)' : '')
+        );
+
+        $this->closeApprovedMetaModal();
+        $this->loadRecentTransactions();
+        session()->flash('success', 'Keterangan / bukti transaksi berhasil diperbarui tanpa mengubah jurnal pembukuan.');
     }
     
     public function removeTransaction($id)

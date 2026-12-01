@@ -139,4 +139,30 @@ class SimpleCashierRenderTest extends TestCase
             ->call('submitRejection')
             ->assertHasErrors(['rejectReason']);
     }
+
+    public function test_kasir_dan_accounting_bisa_edit_keterangan_dan_bukti_transaksi_disetujui_tanpa_ubah_nominal(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+
+        $trx = $this->buatTransaksiPending();
+        $trx->update(['approval_status' => \App\Models\CashTransaction::STATUS_APPROVED]);
+
+        $file = \Illuminate\Http\UploadedFile::fake()->create('bukti_transfer.pdf', 100, 'application/pdf');
+
+        Livewire::actingAs($this->kasir)
+            ->test(\App\Livewire\Admin\SimpleCashier::class)
+            ->call('openApprovedMetaModal', $trx->id)
+            ->assertSet('showApprovedMetaModal', true)
+            ->set('approvedMetaDescription', 'Keterangan diperbarui oleh Kinan/Tasya')
+            ->set('approvedMetaNewProof', $file)
+            ->call('saveApprovedMeta')
+            ->assertHasNoErrors()
+            ->assertSet('showApprovedMetaModal', false);
+
+        $trx->refresh();
+        $this->assertSame('Keterangan diperbarui oleh Kinan/Tasya', $trx->description);
+        $this->assertNotNull($trx->proof_file);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($trx->proof_file);
+        $this->assertSame(\App\Models\CashTransaction::STATUS_APPROVED, $trx->approval_status);
+    }
 }
