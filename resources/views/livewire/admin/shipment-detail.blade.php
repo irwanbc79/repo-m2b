@@ -727,6 +727,7 @@
 
         {{-- KOLOM KANAN: TOOLS ADMIN --}}
         <div class="lg:col-span-1 space-y-6">
+            @if($this->canManage())
             <div class="bg-blue-50 rounded-xl shadow-sm border border-blue-100 p-6">
                 <div class="flex items-center gap-2 mb-4 text-blue-900 border-b border-blue-200 pb-3"><div class="bg-blue-600 text-white p-1.5 rounded"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"></path></svg></div><div><h4 class="font-bold text-sm">Upload Dokumen</h4><p class="text-[10px] text-blue-600">Auto-Update Status</p></div></div>
                 <div class="space-y-3">
@@ -792,10 +793,16 @@
                     </button>
                 </div>
             </div>
+            @else
+            <div class="bg-amber-50 rounded-xl border border-amber-200 p-4 text-xs text-amber-800">
+                <p class="font-bold mb-1">🔒 Mode Lihat Saja (Read-Only)</p>
+                <p>Akun Anda belum memiliki izin upload dokumen shipment. Minta Administrator menambahkan role <strong>Staff Documentation</strong> atau <strong>Staff PPJK</strong> di User Management.</p>
+            </div>
+            @endif
             
             {{-- DOKUMENTASI INTERNAL --}}
             <div class="space-y-2">
-                <div class="flex justify-between items-center"><h3 class="font-bold text-purple-900 flex items-center gap-2 text-sm"><span class="bg-purple-100 text-purple-700 p-1 rounded"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg></span>Internal Only</h3><button wire:click="openInternalModal" class="text-[10px] bg-purple-600 hover:bg-purple-700 text-white px-2 py-1 rounded font-bold transition">+ Upload Internal</button></div>
+                <div class="flex justify-between items-center"><h3 class="font-bold text-purple-900 flex items-center gap-2 text-sm"><span class="bg-purple-100 text-purple-700 p-1 rounded"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg></span>Internal Only</h3>@if($this->canManage())<button wire:click="openInternalModal" class="text-[10px] bg-purple-600 hover:bg-purple-700 text-white px-2 py-1 rounded font-bold transition">+ Upload Internal</button>@endif</div>
                 <div class="bg-purple-50 rounded-xl shadow-inner border border-purple-100 p-3 min-h-[150px]">
                     @if($shipment->documents->where('is_internal', true)->count() > 0)
                         <div class="grid grid-cols-2 gap-2">

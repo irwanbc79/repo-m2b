@@ -2092,10 +2092,6 @@
     max-width: 160px;
   }
 
-  .max-w-\[165px\] {
-    max-width: 165px;
-  }
-
   .max-w-\[180px\] {
     max-width: 180px;
   }
@@ -8634,10 +8630,6 @@
 
     .group-hover\:text-red-700:is(:where(.group):hover *) {
       color: var(--color-red-700);
-    }
-
-    .group-hover\:text-rose-600:is(:where(.group):hover *) {
-      color: var(--color-rose-600);
     }
 
     .group-hover\:text-teal-600:is(:where(.group):hover *) {

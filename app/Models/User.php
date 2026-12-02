@@ -113,7 +113,10 @@ class User extends Authenticatable
      */
     public function hasPermission(string $permission): bool
     {
-        $userRoles = $this->roles ?? [$this->role];
+        $userRoles = $this->roles ?? [];
+        if (empty($userRoles) && $this->role) {
+            $userRoles = [$this->role];
+        }
         $config = config("permissions.roles");
         
         foreach ($userRoles as $role) {
@@ -166,7 +169,10 @@ class User extends Authenticatable
      */
     public function getRoleLevel(): int
     {
-        $userRoles = $this->roles ?? [$this->role];
+        $userRoles = $this->roles ?? [];
+        if (empty($userRoles) && $this->role) {
+            $userRoles = [$this->role];
+        }
         $config = config("permissions.roles");
         $maxLevel = 0;
         
