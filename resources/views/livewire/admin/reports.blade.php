@@ -111,6 +111,8 @@
             @elseif($activeTab === 'officers')
                 @include('livewire.admin.reports.officers', [
                     'officerStats' => $officerStats ?? collect(),
+                    'docOfficerRanking' => $docOfficerRanking ?? collect(),
+                    'goodsOfficerRanking' => $goodsOfficerRanking ?? collect(),
                     'officerSummary' => $officerSummary ?? [],
                     'officerMonthlyTrend' => $officerMonthlyTrend ?? [],
                     'officerAvailableYears' => $officerAvailableYears ?? collect(),

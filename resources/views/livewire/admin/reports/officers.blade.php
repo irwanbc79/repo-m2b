@@ -73,11 +73,8 @@
         <div class="bg-blue-50 border border-blue-200 rounded-xl p-4">
             <p class="text-blue-700 text-xs font-bold uppercase">👮 Petugas Unik</p>
             <p class="text-3xl font-black text-blue-900 mt-1">{{ $officerSummary['total_officers'] ?? 0 }}</p>
-            <p class="text-[11px] text-blue-600 mt-1">
-                Terbanyak: <span class="font-semibold">{{ $officerSummary['top_officer_name'] ?? '-' }}</span>
-                @if(($officerSummary['top_officer_count'] ?? 0) > 0)
-                    ({{ $officerSummary['top_officer_count'] }}x)
-                @endif
+            <p class="text-[11px] text-blue-700 mt-1">
+                Dokumen: <strong>{{ $officerSummary['unique_doc_officers'] ?? 0 }}</strong> • Barang: <strong>{{ $officerSummary['unique_goods_officers'] ?? 0 }}</strong>
             </p>
         </div>
 
@@ -95,15 +92,22 @@
                 {{ ($officerSummary['pfpd_total'] ?? 0) + ($officerSummary['ppde_total'] ?? 0) }}
             </p>
             <p class="text-[11px] text-indigo-700 mt-1">
-                PFPD (Impor): <strong>{{ $officerSummary['pfpd_total'] ?? 0 }}</strong> • PPDE (Ekspor): <strong>{{ $officerSummary['ppde_total'] ?? 0 }}</strong>
+                PFPD: <strong>{{ $officerSummary['pfpd_total'] ?? 0 }}</strong> • PPDE: <strong>{{ $officerSummary['ppde_total'] ?? 0 }}</strong>
+                @if(($officerSummary['top_doc_officer_count'] ?? 0) > 0)
+                    • Top: <strong>{{ $officerSummary['top_doc_officer_name'] }}</strong> ({{ $officerSummary['top_doc_officer_count'] }}x)
+                @endif
             </p>
         </div>
 
         <div class="bg-rose-50 border border-rose-200 rounded-xl p-4">
-            <p class="text-rose-700 text-xs font-bold uppercase">📦 Pemeriksaan Fisik</p>
+            <p class="text-rose-700 text-xs font-bold uppercase">📦 Pemeriksaan Barang (Fisik)</p>
             <p class="text-3xl font-black text-rose-900 mt-1">{{ $officerSummary['goods_total'] ?? 0 }}</p>
             <p class="text-[11px] text-rose-700 mt-1">
-                Total penugasan Pemeriksa Barang (Jalur Merah)
+                @if(($officerSummary['top_goods_officer_count'] ?? 0) > 0)
+                    Top: <strong>{{ $officerSummary['top_goods_officer_name'] }}</strong> ({{ $officerSummary['top_goods_officer_count'] }}x)
+                @else
+                    Total penugasan Pemeriksa Barang (Jalur Merah)
+                @endif
             </p>
         </div>
     </div>
@@ -245,40 +249,88 @@
     </div>
     @endif
 
-    {{-- Grid: Top Petugas + Tren Bulanan Keseluruhan --}}
+    {{-- Grid: Top Pemeriksa Dokumen vs Top Pemeriksa Barang (Dipisah per Peran) --}}
     <div class="grid lg:grid-cols-2 gap-6">
-        {{-- Top 8 Petugas Paling Sering Menangani M2B --}}
+        {{-- Card 1: Top Pemeriksa Dokumen (PFPD / PPDE) --}}
         <div class="bg-white border border-slate-200 rounded-xl p-5">
-            <h4 class="font-bold text-slate-800 text-sm mb-4">🏆 Top Petugas Menangani Dokumen M2B</h4>
-            @php $maxOfficerCount = max(1, (int) ($officerStats->first()['total_shipments'] ?? 1)); @endphp
+            <div class="flex items-center justify-between mb-4">
+                <h4 class="font-bold text-slate-800 text-sm">📄 Top Pemeriksa Dokumen (PFPD / PPDE)</h4>
+                <span class="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">
+                    {{ $docOfficerRanking->count() }} petugas
+                </span>
+            </div>
+            @php $maxDocCount = max(1, (int) ($docOfficerRanking->first()['doc_count'] ?? 1)); @endphp
             <div class="space-y-3">
-                @forelse($officerStats->take(8) as $idx => $o)
-                @php $barPct = max(8, round(($o['total_shipments'] / $maxOfficerCount) * 100)); @endphp
+                @forelse($docOfficerRanking->take(8) as $idx => $o)
+                @php $barPct = max(8, round(($o['doc_count'] / $maxDocCount) * 100)); @endphp
                 <div wire:click="selectOfficer('{{ addslashes($o['name']) }}')"
-                     class="cursor-pointer group p-2 -mx-2 rounded-lg hover:bg-blue-50/70 transition {{ $selectedOfficer === $o['name'] ? 'bg-blue-50 ring-1 ring-blue-300' : '' }}">
+                     class="cursor-pointer group p-2 -mx-2 rounded-lg hover:bg-indigo-50/70 transition {{ $selectedOfficer === $o['name'] ? 'bg-indigo-50 ring-1 ring-indigo-300' : '' }}">
                     <div class="flex items-center justify-between text-xs mb-1">
                         <div class="flex items-center gap-2 min-w-0">
-                            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 {{ $idx < 3 ? 'bg-blue-600 text-white' : 'bg-slate-200 text-slate-600' }}">
+                            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 {{ $idx < 3 ? 'bg-indigo-600 text-white' : 'bg-slate-200 text-slate-600' }}">
                                 {{ $idx + 1 }}
                             </span>
-                            <span class="font-semibold text-slate-800 group-hover:text-blue-700 truncate">{{ $o['name'] }}</span>
+                            <span class="font-semibold text-slate-800 group-hover:text-indigo-700 truncate">{{ $o['name'] }}</span>
+                            @if($o['pfpd_count'] > 0)
+                                <span class="text-[9px] font-bold px-1 py-0.5 rounded bg-indigo-100 text-indigo-700 shrink-0">PFPD {{ $o['pfpd_count'] }}</span>
+                            @endif
+                            @if($o['ppde_count'] > 0)
+                                <span class="text-[9px] font-bold px-1 py-0.5 rounded bg-emerald-100 text-emerald-700 shrink-0">PPDE {{ $o['ppde_count'] }}</span>
+                            @endif
                         </div>
                         <span class="font-bold text-slate-700 shrink-0 ml-2">
-                            {{ $o['total_shipments'] }} dok <span class="text-slate-400 font-normal">({{ $o['share_pct'] }}%)</span>
+                            {{ $o['doc_count'] }} dok <span class="text-slate-400 font-normal">({{ $o['doc_share_pct'] }}%)</span>
                         </span>
                     </div>
                     <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                        <div class="h-full bg-blue-500 rounded-full transition-all" style="width: {{ $barPct }}%"></div>
+                        <div class="h-full bg-indigo-500 rounded-full transition-all" style="width: {{ $barPct }}%"></div>
                     </div>
                 </div>
                 @empty
-                <p class="text-sm text-slate-400 text-center py-6">Belum ada data petugas BC pada periode ini.</p>
+                <p class="text-sm text-slate-400 text-center py-6">Belum ada data Pemeriksa Dokumen (PFPD / PPDE) pada periode ini.</p>
                 @endforelse
             </div>
         </div>
 
-        {{-- Tren Bulanan Pemeriksaan (Jan-Des) --}}
+        {{-- Card 2: Top Pemeriksa Barang (Fisik Jalur Merah) --}}
         <div class="bg-white border border-slate-200 rounded-xl p-5">
+            <div class="flex items-center justify-between mb-4">
+                <h4 class="font-bold text-slate-800 text-sm">📦 Top Pemeriksa Barang (Jalur Merah)</h4>
+                <span class="text-[11px] font-semibold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-full">
+                    {{ $goodsOfficerRanking->count() }} petugas
+                </span>
+            </div>
+            @php $maxGoodsCount = max(1, (int) ($goodsOfficerRanking->first()['goods_count'] ?? 1)); @endphp
+            <div class="space-y-3">
+                @forelse($goodsOfficerRanking->take(8) as $idx => $o)
+                @php $barPct = max(8, round(($o['goods_count'] / $maxGoodsCount) * 100)); @endphp
+                <div wire:click="selectOfficer('{{ addslashes($o['name']) }}')"
+                     class="cursor-pointer group p-2 -mx-2 rounded-lg hover:bg-rose-50/70 transition {{ $selectedOfficer === $o['name'] ? 'bg-rose-50 ring-1 ring-rose-300' : '' }}">
+                    <div class="flex items-center justify-between text-xs mb-1">
+                        <div class="flex items-center gap-2 min-w-0">
+                            <span class="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 {{ $idx < 3 ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-600' }}">
+                                {{ $idx + 1 }}
+                            </span>
+                            <span class="font-semibold text-slate-800 group-hover:text-rose-700 truncate">{{ $o['name'] }}</span>
+                            <span class="text-[9px] font-bold px-1 py-0.5 rounded bg-rose-100 text-rose-700 shrink-0">Fisik</span>
+                        </div>
+                        <span class="font-bold text-slate-700 shrink-0 ml-2">
+                            {{ $o['goods_count'] }}x <span class="text-slate-400 font-normal">({{ $o['goods_share_pct'] }}%)</span>
+                        </span>
+                    </div>
+                    <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                        <div class="h-full bg-rose-500 rounded-full transition-all" style="width: {{ $barPct }}%"></div>
+                    </div>
+                </div>
+                @empty
+                <p class="text-sm text-slate-400 text-center py-6">Belum ada data Pemeriksa Barang pada periode ini.</p>
+                @endforelse
+            </div>
+        </div>
+    </div>
+
+    {{-- Tren Bulanan Pemeriksaan (Jan-Des) --}}
+    <div class="bg-white border border-slate-200 rounded-xl p-5">
             <div class="flex items-center justify-between mb-4">
                 <h4 class="font-bold text-slate-800 text-sm">📊 Distribusi Bulanan ({{ $officerSummary['period_label'] ?? '-' }})</h4>
                 <div class="flex items-center gap-3 text-[11px] text-slate-500">
@@ -311,7 +363,6 @@
                 @endforeach
             </div>
         </div>
-    </div>
 
     {{-- Tabel Statistik Lengkap per Petugas --}}
     <div class="bg-white border border-slate-200 rounded-xl p-5">

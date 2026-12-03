@@ -1039,25 +1039,61 @@ class Reports extends Component
             $selectedOfficerDetail = $officerStats->first(fn ($row) => mb_strtolower($row['name']) === $selectedKey);
         }
 
+        $pfpdTotal = (int) $officerStats->sum('pfpd_count');
+        $ppdeTotal = (int) $officerStats->sum('ppde_count');
+        $docTotal = $pfpdTotal + $ppdeTotal;
+        $goodsTotal = (int) $officerStats->sum('goods_count');
+
+        // Pisahkan ranking Pemeriksa Dokumen (PFPD/PPDE) vs Pemeriksa Barang (Jalur Merah)
+        $docOfficerRanking = $officerStats
+            ->filter(fn ($row) => ($row['pfpd_count'] + $row['ppde_count']) > 0)
+            ->map(function ($row) use ($docTotal) {
+                $count = $row['pfpd_count'] + $row['ppde_count'];
+                $row['doc_count'] = $count;
+                $row['doc_share_pct'] = $docTotal > 0 ? round(($count / $docTotal) * 100, 1) : 0;
+                return $row;
+            })
+            ->sortByDesc('doc_count')
+            ->values();
+
+        $goodsOfficerRanking = $officerStats
+            ->filter(fn ($row) => $row['goods_count'] > 0)
+            ->map(function ($row) use ($goodsTotal) {
+                $row['goods_share_pct'] = $goodsTotal > 0 ? round(($row['goods_count'] / $goodsTotal) * 100, 1) : 0;
+                return $row;
+            })
+            ->sortByDesc('goods_count')
+            ->values();
+
         $topOfficer = $officerStats->first();
+        $topDocOfficer = $docOfficerRanking->first();
+        $topGoodsOfficer = $goodsOfficerRanking->first();
 
         $officerSummary = [
             'period_label' => $periodLabel,
             'date_from' => $dateFrom,
             'date_to' => $dateTo,
             'total_officers' => $officerStats->count(),
+            'unique_doc_officers' => $docOfficerRanking->count(),
+            'unique_goods_officers' => $goodsOfficerRanking->count(),
             'total_eligible_shipments' => $totalEligibleShipments,
             'total_assigned_shipments' => $totalAssignedShipments,
             'coverage_pct' => $totalEligibleShipments > 0 ? round(($totalAssignedShipments / $totalEligibleShipments) * 100, 1) : 0,
-            'pfpd_total' => $officerStats->sum('pfpd_count'),
-            'ppde_total' => $officerStats->sum('ppde_count'),
-            'goods_total' => $officerStats->sum('goods_count'),
+            'pfpd_total' => $pfpdTotal,
+            'ppde_total' => $ppdeTotal,
+            'goods_total' => $goodsTotal,
             'top_officer_name' => $topOfficer['name'] ?? '-',
             'top_officer_count' => $topOfficer['total_shipments'] ?? 0,
+            'top_doc_officer_name' => $topDocOfficer['name'] ?? '-',
+            'top_doc_officer_count' => $topDocOfficer['doc_count'] ?? 0,
+            'top_goods_officer_name' => $topGoodsOfficer['name'] ?? '-',
+            'top_goods_officer_count' => $topGoodsOfficer['goods_count'] ?? 0,
         ];
 
         return [
             'officerStats' => $officerStats,
+            'docOfficerRanking' => $docOfficerRanking,
+            'goodsOfficerRanking' => $goodsOfficerRanking,
             'officerSummary' => $officerSummary,
             'officerMonthlyTrend' => array_values($monthlyOverall),
             'officerAvailableYears' => $availableYears,

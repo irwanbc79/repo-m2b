@@ -8624,6 +8624,10 @@
       color: var(--color-indigo-600);
     }
 
+    .group-hover\:text-indigo-700:is(:where(.group):hover *) {
+      color: var(--color-indigo-700);
+    }
+
     .group-hover\:text-orange-700:is(:where(.group):hover *) {
       color: var(--color-orange-700);
     }
@@ -8638,6 +8642,10 @@
 
     .group-hover\:text-red-700:is(:where(.group):hover *) {
       color: var(--color-red-700);
+    }
+
+    .group-hover\:text-rose-700:is(:where(.group):hover *) {
+      color: var(--color-rose-700);
     }
 
     .group-hover\:text-teal-600:is(:where(.group):hover *) {
@@ -9519,6 +9527,16 @@
       }
     }
 
+    .hover\:bg-indigo-50\/70:hover {
+      background-color: #eef2ffb3;
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-indigo-50\/70:hover {
+        background-color: color-mix(in oklab, var(--color-indigo-50) 70%, transparent);
+      }
+    }
+
     .hover\:bg-indigo-100:hover {
       background-color: var(--color-indigo-100);
     }
@@ -9642,6 +9660,16 @@
     @supports (color: color-mix(in lab, red, red)) {
       .hover\:bg-rose-50\/40:hover {
         background-color: color-mix(in oklab, var(--color-rose-50) 40%, transparent);
+      }
+    }
+
+    .hover\:bg-rose-50\/70:hover {
+      background-color: #fff1f2b3;
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-rose-50\/70:hover {
+        background-color: color-mix(in oklab, var(--color-rose-50) 70%, transparent);
       }
     }
 
