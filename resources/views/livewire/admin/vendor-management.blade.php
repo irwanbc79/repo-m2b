@@ -33,7 +33,7 @@
             <p class="text-xl font-black text-indigo-600">{{ $stats["ppjk"] ?? 0 }}</p>
             <p class="text-[10px] text-gray-500">📋 PPJK</p>
         </div>
-        <div class="bg-purple-50 rounded-xl p-3 shadow-sm border border-purple-100 text-center cursor-pointer hover:shadow-md transition {{ $filterCategory == 'TPS' ? 'ring-2 ring-purple-500' : '' }}" wire:click="$set('filterCategory', 'TPS')">
+        <div class="bg-purple-50 rounded-xl p-3 shadow-sm border border-purple-100 text-center cursor-pointer hover:shadow-md transition {{ $filterCategory == 'TPS' ? 'ring-2 ring-purple-500' : '' }}" wire:click="$set('filterCategory', 'TPS')" title="TPS (Lini I dan Lini II - FCL dan LCL)">
             <p class="text-xl font-black text-purple-600">{{ $stats["tps"] ?? 0 }}</p>
             <p class="text-[10px] text-gray-500">📦 TPS</p>
         </div>
@@ -72,7 +72,7 @@
                     <option value="Warehouse">🏭 Warehouse</option>
                     <option value="Airline">✈️ Airline</option>
                     <option value="Ground Handling">🛠️ Ground Handling</option>
-                    <option value="TPS">📦 TPS</option>
+                    <option value="TPS">📦 TPS (Lini I dan Lini II - FCL dan LCL)</option>
                     <option value="Operator Pelabuhan">⚓ Operator Pelabuhan</option>
                     <option value="Depo">🏗️ Depo</option>
                     <option value="Lainnya">📁 Lainnya</option>
@@ -108,7 +108,7 @@
                         {{-- KOLOM 1: KODE / KATEGORI --}}
                         <td class="px-6 py-4">
                              <span class="block text-xs font-bold text-gray-800">{{ $vendor->code ?? '-' }}</span>
-                            <span class="text-[10px] bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded font-bold uppercase">{{ $vendor->category }}</span>
+                            <span class="inline-block text-[10px] bg-yellow-100 text-yellow-700 px-2 py-0.5 rounded font-bold uppercase">{{ $vendor->category === 'TPS' ? 'TPS (Lini I & II - FCL & LCL)' : $vendor->category }}</span>
                         </td>
                         
                         {{-- KOLOM 2: NAMA VENDOR --}}
@@ -224,7 +224,7 @@
                                     <option value="Warehouse">Warehouse</option>
                                     <option value="Airline">Airline</option>
                                     <option value="Ground Handling">Ground Handling</option>
-                                    <option value="TPS">TPS (Terminal Petikemas/CFS)</option>
+                                    <option value="TPS">TPS (Lini I dan Lini II - FCL dan LCL)</option>
                                     <option value="Operator Pelabuhan">Operator Pelabuhan</option>
                                     <option value="Depo">Depo</option>
                                     <option value="Lainnya">Lainnya</option>
