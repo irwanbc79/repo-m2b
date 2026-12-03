@@ -16,6 +16,7 @@ class Reports extends Component
 {
     public $startDate;
     public $endDate;
+    public $periodPreset = 'this_month';
     public $activeTab = 'executive';
     
     // Filters
@@ -74,6 +75,65 @@ class Reports extends Component
         $this->activeTab = $tab;
     }
 
+    public function updatedStartDate(): void
+    {
+        $this->periodPreset = 'custom';
+    }
+
+    public function updatedEndDate(): void
+    {
+        $this->periodPreset = 'custom';
+    }
+
+    public function applyPeriodPreset(string $preset): void
+    {
+        $now = now();
+        $this->periodPreset = $preset;
+
+        match ($preset) {
+            'this_month' => [
+                $this->startDate = $now->copy()->startOfMonth()->format('Y-m-d'),
+                $this->endDate = $now->format('Y-m-d'),
+            ],
+            'last_month' => [
+                $this->startDate = $now->copy()->subMonthNoOverflow()->startOfMonth()->format('Y-m-d'),
+                $this->endDate = $now->copy()->subMonthNoOverflow()->endOfMonth()->format('Y-m-d'),
+            ],
+            'this_quarter' => [
+                $this->startDate = $now->copy()->startOfQuarter()->format('Y-m-d'),
+                $this->endDate = $now->format('Y-m-d'),
+            ],
+            'this_year' => [
+                $this->startDate = $now->copy()->startOfYear()->format('Y-m-d'),
+                $this->endDate = $now->format('Y-m-d'),
+            ],
+            'last_year' => [
+                $this->startDate = $now->copy()->subYear()->startOfYear()->format('Y-m-d'),
+                $this->endDate = $now->copy()->subYear()->endOfYear()->format('Y-m-d'),
+            ],
+            default => null,
+        };
+    }
+
+    /**
+     * Rentang timestamp inklusif (00:00:00 s/d 23:59:59) agar transaksi di hari terakhir tidak terpotong.
+     */
+    private function dateBounds(): array
+    {
+        return [
+            Carbon::parse($this->startDate)->startOfDay(),
+            Carbon::parse($this->endDate)->endOfDay(),
+        ];
+    }
+
+    /** Ekspresi 'YYYY-MM' lintas MySQL & SQLite (pengganti DATE_FORMAT). */
+    private function yearMonthExpr(string $column): string
+    {
+        return DB::connection()->getDriverName() === 'sqlite'
+            ? "strftime('%Y-%m', {$column})"
+            : "DATE_FORMAT({$column}, '%Y-%m')";
+    }
+
     public function selectOfficer(string $officerName): void
     {
         $this->selectedOfficer = $this->selectedOfficer === $officerName ? '' : $officerName;
@@ -106,10 +166,19 @@ class Reports extends Component
 
     public function exportCSV()
     {
-        if ($this->activeTab === 'officers') {
-            return $this->exportOfficersCSV();
-        }
+        return match ($this->activeTab) {
+            'officers'   => $this->exportOfficersCSV(),
+            'financial'  => $this->exportFinancialCSV(),
+            'operations' => $this->exportOperationsCSV(),
+            'customers'  => $this->exportCustomersCSV(),
+            'vendors'    => $this->exportVendorsCSV(),
+            'services'   => $this->exportServicesCSV(),
+            default      => $this->exportExecutiveCSV(),
+        };
+    }
 
+    private function exportExecutiveCSV()
+    {
         $data = $this->getExecutiveData();
         $filename = 'Laporan_Trend_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
 
@@ -182,11 +251,14 @@ class Reports extends Component
     {
         $startDate = $this->startDate;
         $endDate = $this->endDate;
+        [$startDt, $endDt] = $this->dateBounds();
         
         // Previous period for comparison
         $daysDiff = Carbon::parse($startDate)->diffInDays(Carbon::parse($endDate)) + 1;
         $prevStart = Carbon::parse($startDate)->subDays($daysDiff)->format('Y-m-d');
         $prevEnd = Carbon::parse($startDate)->subDay()->format('Y-m-d');
+        $prevStartDt = Carbon::parse($prevStart)->startOfDay();
+        $prevEndDt = Carbon::parse($prevEnd)->endOfDay();
 
         // Current Period Stats
         $currentRevenue = Invoice::whereBetween('invoice_date', [$startDate, $endDate])
@@ -196,14 +268,17 @@ class Reports extends Component
 
         $currentInvoiced = Invoice::whereBetween('invoice_date', [$startDate, $endDate])
             ->commercial()
+            ->where('status', '!=', 'cancelled')
             ->sum('grand_total');
 
-        $currentCost = JobCost::whereHas('shipment', function($q) use ($startDate, $endDate) {
-            $q->whereBetween('created_at', [$startDate, $endDate]);
+        $currentCost = JobCost::whereHas('shipment', function($q) use ($startDt, $endDt) {
+            $q->whereNotIn('status', ['cancel', 'cancelled'])
+              ->whereBetween('created_at', [$startDt, $endDt]);
         })->sum('amount');
 
-        $currentShipments = Shipment::whereBetween('created_at', [$startDate, $endDate])->count();
-        $completedShipments = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $currentShipments = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])->count();
+        $completedShipments = Shipment::whereBetween('created_at', [$startDt, $endDt])
             ->where('status', 'completed')->count();
 
         // Previous Period Stats
@@ -212,7 +287,8 @@ class Reports extends Component
             ->whereIn('status', ['paid', 'partial'])
             ->sum('total_paid');
 
-        $prevShipments = Shipment::whereBetween('created_at', [$prevStart, $prevEnd])->count();
+        $prevShipments = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$prevStartDt, $prevEndDt])->count();
 
         // AR & AP - cumulative outstanding (all periods)
         $totalAR = Invoice::where('type', 'commercial')
@@ -232,8 +308,9 @@ class Reports extends Component
 
         // AP yang jatuh tempo dalam periode
         $apPeriod = JobCost::where('status', 'unpaid')
-            ->whereHas('shipment', function($q) use ($startDate, $endDate) {
-                $q->whereBetween('created_at', [$startDate, $endDate]);
+            ->whereHas('shipment', function($q) use ($startDt, $endDt) {
+                $q->whereNotIn('status', ['cancel', 'cancelled'])
+                  ->whereBetween('created_at', [$startDt, $endDt]);
             })->sum('amount');
 
         // Cash Position
@@ -255,30 +332,38 @@ class Reports extends Component
             ->value('total') ?? 0;
 
         // Customer & Vendor Count
-        $activeCustomers = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $activeCustomers = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->distinct('customer_id')->count('customer_id');
-        $activeVendors = JobCost::whereHas('shipment', function($q) use ($startDate, $endDate) {
-            $q->whereBetween('created_at', [$startDate, $endDate]);
+        $activeVendors = JobCost::whereHas('shipment', function($q) use ($startDt, $endDt) {
+            $q->whereNotIn('status', ['cancel', 'cancelled'])
+              ->whereBetween('created_at', [$startDt, $endDt]);
         })->distinct('vendor_id')->count('vendor_id');
 
-        // Monthly Trend (6 bulan) - OPTIMIZED: 3 queries instead of 18
+        // Monthly Trend (6 bulan) - OPTIMIZED: 3 queries instead of 18 (lintas MySQL & SQLite)
         $sixMonthsAgo = now()->subMonths(5)->startOfMonth();
+        $invMonthExpr = $this->yearMonthExpr('invoice_date');
+        $shpMonthExpr = $this->yearMonthExpr('shipments.created_at');
+        $plainShpMonthExpr = $this->yearMonthExpr('created_at');
         
         $revenueByMonth = Invoice::where('invoice_date', '>=', $sixMonthsAgo)
             ->commercial()
-            ->selectRaw("DATE_FORMAT(invoice_date, '%Y-%m') as month_key, SUM(grand_total) as total")
-            ->groupByRaw("DATE_FORMAT(invoice_date, '%Y-%m')")
+            ->where('status', '!=', 'cancelled')
+            ->selectRaw("{$invMonthExpr} as month_key, SUM(grand_total) as total")
+            ->groupByRaw($invMonthExpr)
             ->pluck('total', 'month_key');
 
         $costByMonth = JobCost::join('shipments', 'job_costs.shipment_id', '=', 'shipments.id')
             ->where('shipments.created_at', '>=', $sixMonthsAgo)
-            ->selectRaw("DATE_FORMAT(shipments.created_at, '%Y-%m') as month_key, SUM(job_costs.amount) as total")
-            ->groupByRaw("DATE_FORMAT(shipments.created_at, '%Y-%m')")
+            ->whereNotIn('shipments.status', ['cancel', 'cancelled'])
+            ->selectRaw("{$shpMonthExpr} as month_key, SUM(job_costs.amount) as total")
+            ->groupByRaw($shpMonthExpr)
             ->pluck('total', 'month_key');
 
         $shipmentsByMonth = Shipment::where('created_at', '>=', $sixMonthsAgo)
-            ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') as month_key, COUNT(*) as total")
-            ->groupByRaw("DATE_FORMAT(created_at, '%Y-%m')")
+            ->whereNotIn('status', ['cancel', 'cancelled'])
+            ->selectRaw("{$plainShpMonthExpr} as month_key, COUNT(*) as total")
+            ->groupByRaw($plainShpMonthExpr)
             ->pluck('total', 'month_key');
 
         $monthlyTrend = collect();
@@ -508,11 +593,10 @@ class Reports extends Component
     // ========== OPERATIONS REPORT ==========
     private function getOperationsData()
     {
-        $startDate = $this->startDate;
-        $endDate = $this->endDate;
+        [$startDt, $endDt] = $this->dateBounds();
 
         $query = Shipment::with('customer')
-            ->whereBetween('created_at', [$startDate, $endDate]);
+            ->whereBetween('created_at', [$startDt, $endDt]);
 
         if (!empty($this->status)) {
             $query->where('status', $this->status);
@@ -530,25 +614,28 @@ class Reports extends Component
         $shipments = $query->latest()->get();
 
         // By Status
-        $byStatus = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $byStatus = Shipment::whereBetween('created_at', [$startDt, $endDt])
             ->select('status', DB::raw('COUNT(*) as count'))
             ->groupBy('status')
             ->pluck('count', 'status');
 
         // By Service Type
-        $byService = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $byService = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->select('service_type', DB::raw('COUNT(*) as count'))
             ->groupBy('service_type')
             ->pluck('count', 'service_type');
 
         // By Shipment Type
-        $byShipmentType = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $byShipmentType = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->select('shipment_type', DB::raw('COUNT(*) as count'))
             ->groupBy('shipment_type')
             ->pluck('count', 'shipment_type');
 
         // Top Routes
-        $topRoutes = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $topRoutes = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->select('origin', 'destination', DB::raw('COUNT(*) as count'))
             ->groupBy('origin', 'destination')
             ->orderByDesc('count')
@@ -559,8 +646,8 @@ class Reports extends Component
         $summary = [
             'total_count' => $shipments->count(),
             'completed_count' => $shipments->where('status', 'completed')->count(),
-            'active_count' => $shipments->whereIn('status', ['pending', 'in_progress', 'on_board', 'customs_released'])->count(),
-            'cancelled_count' => $shipments->where('status', 'cancel')->count(),
+            'active_count' => $shipments->whereIn('status', ['pending', 'document_collection', 'in_progress', 'billing_issued', 'customs_released', 'on_board', 'in_transit', 're_export'])->count(),
+            'cancelled_count' => $shipments->whereIn('status', ['cancel', 'cancelled'])->count(),
         ];
 
         return [
@@ -578,13 +665,16 @@ class Reports extends Component
     {
         $startDate = $this->startDate;
         $endDate = $this->endDate;
+        [$startDt, $endDt] = $this->dateBounds();
 
         // Customer Performance
-        $customerPerformance = Customer::withCount(['shipments' => function($q) use ($startDate, $endDate) {
-            $q->whereBetween('created_at', [$startDate, $endDate]);
+        $customerPerformance = Customer::withCount(['shipments' => function($q) use ($startDt, $endDt) {
+            $q->whereNotIn('status', ['cancel', 'cancelled'])
+              ->whereBetween('created_at', [$startDt, $endDt]);
         }])
         ->with(['invoices' => function($q) use ($startDate, $endDate) {
             $q->whereBetween('invoice_date', [$startDate, $endDate])
+              ->where('status', '!=', 'cancelled')
               ->commercial();
         }])
         ->get()
@@ -609,10 +699,12 @@ class Reports extends Component
         ->values();
 
         // New vs Returning
-        $allCustomerIds = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $allCustomerIds = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->pluck('customer_id')->unique();
         
-        $existingCustomerIds = Shipment::where('created_at', '<', $startDate)
+        $existingCustomerIds = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->where('created_at', '<', $startDt)
             ->pluck('customer_id')->unique();
         
         $newCustomers = $allCustomerIds->diff($existingCustomerIds)->count();
@@ -629,11 +721,10 @@ class Reports extends Component
     // ========== VENDOR ANALYTICS ==========
     private function getVendorData()
     {
-        $startDate = $this->startDate;
-        $endDate = $this->endDate;
+        [$startDt, $endDt] = $this->dateBounds();
 
         // Vendor Performance - OPTIMIZED: eager load vendor to avoid N+1
-        $vendorPerformanceRaw = JobCost::whereBetween('job_costs.created_at', [$startDate, $endDate])
+        $vendorPerformanceRaw = JobCost::whereBetween('job_costs.created_at', [$startDt, $endDt])
             ->whereNotNull('vendor_id')
             ->select('vendor_id', 
                 DB::raw('COUNT(*) as job_count'),
@@ -678,13 +769,14 @@ class Reports extends Component
     // ========== SERVICE/PRODUCT ANALYTICS ==========
     private function getServiceData()
     {
-        $startDate = $this->startDate;
-        $endDate = $this->endDate;
+        [$startDt, $endDt] = $this->dateBounds();
 
         // Service Type Performance - OPTIMIZED: single query with joins
-        $shipmentIds = Shipment::whereBetween('created_at', [$startDate, $endDate])->pluck('id');
+        $shipmentIds = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])->pluck('id');
         
         $revenueByService = Invoice::whereIn('shipment_id', $shipmentIds)
+            ->where('invoices.status', '!=', 'cancelled')
             ->commercial()
             ->join('shipments', 'invoices.shipment_id', '=', 'shipments.id')
             ->selectRaw('shipments.service_type, SUM(invoices.grand_total) as total')
@@ -697,7 +789,8 @@ class Reports extends Component
             ->groupBy('shipments.service_type')
             ->pluck('total', 'service_type');
 
-        $servicePerformance = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $servicePerformance = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->select('service_type')
             ->selectRaw('COUNT(*) as shipment_count')
             ->groupBy('service_type')
@@ -719,6 +812,7 @@ class Reports extends Component
 
         // Shipment Type Performance - OPTIMIZED: single query with joins
         $revenueByShipType = Invoice::whereIn('shipment_id', $shipmentIds)
+            ->where('invoices.status', '!=', 'cancelled')
             ->commercial()
             ->join('shipments', 'invoices.shipment_id', '=', 'shipments.id')
             ->selectRaw('shipments.shipment_type, SUM(invoices.grand_total) as total')
@@ -731,7 +825,8 @@ class Reports extends Component
             ->groupBy('shipments.shipment_type')
             ->pluck('total', 'shipment_type');
 
-        $shipmentTypePerformance = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $shipmentTypePerformance = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->select('shipment_type')
             ->selectRaw('COUNT(*) as shipment_count')
             ->groupBy('shipment_type')
@@ -752,13 +847,15 @@ class Reports extends Component
             ->values();
 
         // Container Mode Analysis
-        $containerAnalysis = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $containerAnalysis = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->select('container_mode', DB::raw('COUNT(*) as count'))
             ->groupBy('container_mode')
             ->pluck('count', 'container_mode');
 
         // Top Commodities - OPTIMIZED: pre-fetch HS codes and shipments
-        $topHsCodes = Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $topHsCodes = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->whereNotNull('hs_code')
             ->where('hs_code', '!=', '')
             ->select('hs_code', DB::raw('COUNT(*) as count'))
@@ -769,7 +866,8 @@ class Reports extends Component
 
         $hsCodes = $topHsCodes->pluck('hs_code')->toArray();
         $hsInfoMap = \App\Models\HsCode::whereIn('hs_code', $hsCodes)->get()->keyBy('hs_code');
-        $hsShipments = \App\Models\Shipment::whereBetween('created_at', [$startDate, $endDate])
+        $hsShipments = \App\Models\Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt])
             ->whereIn('hs_code', $hsCodes)
             ->with('customer')
             ->get()
@@ -1149,6 +1247,131 @@ class Reports extends Component
                     $row['last_handled_at'] ? $row['last_handled_at']->format('d/m/Y') : '-',
                     $row['last_awb'] ?? '-',
                 ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function exportFinancialCSV()
+    {
+        $data = $this->getFinancialData();
+        $filename = 'Laporan_Keuangan_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Keuangan - Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+
+            fputcsv($handle, ['Top Revenue by Customer']);
+            fputcsv($handle, ['Customer', 'Jumlah Invoice', 'Total Revenue']);
+            foreach ($data['revenueByCustomer'] as $item) {
+                fputcsv($handle, [$item->customer->company_name ?? 'N/A', $item->invoice_count, $item->total]);
+            }
+            fputcsv($handle, []);
+
+            fputcsv($handle, ['Aging Piutang (AR)']);
+            fputcsv($handle, ['Kategori', 'Jumlah Invoice', 'Total Outstanding']);
+            foreach (['current' => 'Belum Jatuh Tempo', 'overdue_30' => '1-30 Hari Overdue', 'overdue_60' => '31-60 Hari Overdue', 'overdue_90' => '>60 Hari Overdue'] as $key => $label) {
+                $row = $data['arAging'][$key] ?? null;
+                fputcsv($handle, [$label, $row->count ?? 0, $row->total ?? 0]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function exportOperationsCSV()
+    {
+        $data = $this->getOperationsData();
+        $filename = 'Laporan_Operasional_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Operasional - Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+            fputcsv($handle, ['Tanggal', 'No. Shipment', 'Customer', 'Origin', 'Destination', 'Service', 'Mode', 'Jalur', 'Status']);
+            foreach ($data['shipments'] as $s) {
+                fputcsv($handle, [
+                    $s->created_at ? $s->created_at->format('d/m/Y') : '-',
+                    $s->awb_number,
+                    $s->customer->company_name ?? '-',
+                    $s->origin,
+                    $s->destination,
+                    strtoupper((string) $s->service_type),
+                    strtoupper((string) $s->shipment_type),
+                    strtoupper((string) ($s->lane_status ?: '-')),
+                    strtoupper(str_replace('_', ' ', (string) $s->status)),
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function exportCustomersCSV()
+    {
+        $data = $this->getCustomerData();
+        $filename = 'Laporan_Customer_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Performa Customer - Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+            fputcsv($handle, ['Kode', 'Nama Perusahaan', 'Jumlah Shipment', 'Total Revenue', 'Terbayar', 'Outstanding']);
+            foreach ($data['customerPerformance'] as $c) {
+                fputcsv($handle, [$c['code'], $c['name'], $c['shipments'], $c['revenue'], $c['paid'], $c['outstanding']]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function exportVendorsCSV()
+    {
+        $data = $this->getVendorData();
+        $filename = 'Laporan_Vendor_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Performa Vendor - Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+            fputcsv($handle, ['Kode', 'Nama Vendor', 'Kategori', 'Jumlah Job', 'Total Biaya', 'Dibayar', 'Belum Dibayar']);
+            foreach ($data['vendorPerformance'] as $v) {
+                fputcsv($handle, [$v['code'], $v['name'], $v['category'], $v['job_count'], $v['total_cost'], $v['paid'], $v['unpaid']]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function exportServicesCSV()
+    {
+        $data = $this->getServiceData();
+        $filename = 'Laporan_Layanan_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Analisa Layanan - Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+            fputcsv($handle, ['Service Type', 'Jumlah Shipment', 'Revenue', 'Cost', 'Profit', 'Margin (%)']);
+            foreach ($data['servicePerformance'] as $s) {
+                fputcsv($handle, [strtoupper((string) $s['service_type']), $s['shipment_count'], $s['revenue'], $s['cost'], $s['profit'], $s['margin']]);
             }
 
             fclose($handle);

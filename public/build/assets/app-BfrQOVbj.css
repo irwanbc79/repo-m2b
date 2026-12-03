@@ -4929,6 +4929,10 @@
     background-color: var(--color-orange-100);
   }
 
+  .bg-orange-200 {
+    background-color: var(--color-orange-200);
+  }
+
   .bg-orange-500 {
     background-color: var(--color-orange-500);
   }

@@ -2,13 +2,30 @@
     @section('header', 'Laporan / Analytics')
 
     {{-- Period Filter --}}
-    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
-        <div class="flex flex-wrap items-center gap-4">
-            <div class="flex items-center gap-2">
+    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-3">
+        <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-center gap-2">
                 <label class="text-xs font-bold text-gray-500">PERIODE:</label>
                 <input type="date" wire:model.live="startDate" class="border-gray-300 rounded-md shadow-sm text-sm">
                 <span class="text-gray-400">s/d</span>
                 <input type="date" wire:model.live="endDate" class="border-gray-300 rounded-md shadow-sm text-sm">
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+                @php
+                    $presets = [
+                        'this_month'   => 'Bulan Ini',
+                        'last_month'   => 'Bulan Lalu',
+                        'this_quarter' => 'Kuartal Ini',
+                        'this_year'    => 'Tahun Ini',
+                        'last_year'    => 'Tahun Lalu',
+                    ];
+                @endphp
+                @foreach($presets as $pKey => $pLabel)
+                    <button type="button" wire:click="applyPeriodPreset('{{ $pKey }}')"
+                        class="px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition {{ ($periodPreset ?? '') === $pKey ? 'bg-blue-600 text-white border-blue-600 shadow-sm' : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-blue-50 hover:text-blue-700' }}">
+                        {{ $pLabel }}
+                    </button>
+                @endforeach
             </div>
             <div class="flex-1"></div>
             <div class="flex items-center gap-2">

@@ -138,25 +138,41 @@
         <div class="space-y-3">
             @php
                 $agingItems = [
-                    ['key' => 'current', 'label' => 'Belum Jatuh Tempo', 'color' => 'green', 'icon' => '✅'],
-                    ['key' => 'overdue_30', 'label' => '1-30 Hari Overdue', 'color' => 'yellow', 'icon' => '⏳'],
-                    ['key' => 'overdue_60', 'label' => '31-60 Hari Overdue', 'color' => 'orange', 'icon' => '⚠️'],
-                    ['key' => 'overdue_90', 'label' => '>60 Hari Overdue', 'color' => 'red', 'icon' => '🔴'],
+                    [
+                        'key' => 'current', 'label' => 'Belum Jatuh Tempo', 'icon' => '✅',
+                        'bg' => 'bg-green-50', 'title' => 'text-green-800', 'sub' => 'text-green-600',
+                        'amount' => 'text-green-700', 'track' => 'bg-green-200', 'bar' => 'bg-green-500',
+                    ],
+                    [
+                        'key' => 'overdue_30', 'label' => '1-30 Hari Overdue', 'icon' => '⏳',
+                        'bg' => 'bg-yellow-50', 'title' => 'text-yellow-800', 'sub' => 'text-yellow-600',
+                        'amount' => 'text-yellow-700', 'track' => 'bg-yellow-200', 'bar' => 'bg-yellow-500',
+                    ],
+                    [
+                        'key' => 'overdue_60', 'label' => '31-60 Hari Overdue', 'icon' => '⚠️',
+                        'bg' => 'bg-orange-50', 'title' => 'text-orange-800', 'sub' => 'text-orange-600',
+                        'amount' => 'text-orange-700', 'track' => 'bg-orange-200', 'bar' => 'bg-orange-500',
+                    ],
+                    [
+                        'key' => 'overdue_90', 'label' => '>60 Hari Overdue', 'icon' => '🔴',
+                        'bg' => 'bg-red-50', 'title' => 'text-red-800', 'sub' => 'text-red-600',
+                        'amount' => 'text-red-700', 'track' => 'bg-red-200', 'bar' => 'bg-red-500',
+                    ],
                 ];
                 $maxAging = collect($apAging)->max(fn($a) => $a->total ?? 0) ?: 1;
             @endphp
             @foreach($agingItems as $ai)
                 @php $agingData = $apAging[$ai['key']] ?? null; @endphp
-                <div class="p-3 bg-{{ $ai['color'] }}-50 rounded-lg">
+                <div class="p-3 {{ $ai['bg'] }} rounded-lg">
                     <div class="flex justify-between items-center">
                         <div>
-                            <p class="font-medium text-{{ $ai['color'] }}-800 text-sm">{{ $ai['icon'] }} {{ $ai['label'] }}</p>
-                            <p class="text-xs text-{{ $ai['color'] }}-600">{{ $agingData->count ?? 0 }} bill</p>
+                            <p class="font-medium {{ $ai['title'] }} text-sm">{{ $ai['icon'] }} {{ $ai['label'] }}</p>
+                            <p class="text-xs {{ $ai['sub'] }}">{{ $agingData->count ?? 0 }} bill</p>
                         </div>
-                        <p class="font-bold text-{{ $ai['color'] }}-700 text-sm">Rp {{ number_format($agingData->total ?? 0, 0, ',', '.') }}</p>
+                        <p class="font-bold {{ $ai['amount'] }} text-sm">Rp {{ number_format($agingData->total ?? 0, 0, ',', '.') }}</p>
                     </div>
-                    <div class="mt-2 bg-{{ $ai['color'] }}-200 rounded-full h-1.5 overflow-hidden">
-                        <div class="bg-{{ $ai['color'] }}-500 h-full rounded-full" 
+                    <div class="mt-2 {{ $ai['track'] }} rounded-full h-1.5 overflow-hidden">
+                        <div class="{{ $ai['bar'] }} h-full rounded-full" 
                              style="width: {{ (($agingData->total ?? 0) / $maxAging) * 100 }}%"></div>
                     </div>
                 </div>

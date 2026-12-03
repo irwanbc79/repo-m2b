@@ -6,10 +6,12 @@ use Livewire\Component;
 use App\Models\Shipment;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\JobCost;
 use App\Models\CashTransaction;
 use App\Models\Vendor;
 use App\Models\Email;
 use App\Models\HistoricalSnapshot;
+use App\Models\MoraLead;
 use App\Support\CacheHelper;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -28,14 +30,64 @@ class Dashboard extends Component
         // Initialize default dates
         $this->startDate = now()->startOfMonth()->format('Y-m-d');
         $this->endDate = now()->format('Y-m-d');
-        
-        // Check access - only admin and director
+    }
+
+    /**
+     * Apakah user berhak melihat angka keuangan perusahaan (Revenue, Kas, Laba Bersih).
+     * Staf operasional/sales/dokumentasi tetap bisa melihat Dashboard operasional
+     * (Action Items, Pipeline, Shipment) tanpa eksposur data keuangan sensitif.
+     */
+    public function canViewFinancials(): bool
+    {
         $user = Auth::user();
-        $allowedRoles = ['admin', 'director', 'super_admin'];
-        
-        if (!$user->hasRole($allowedRoles)) {
-            // Redirect atau tampilkan dashboard terbatas
+        if (!$user) {
+            return false;
         }
+
+        return $user->isAdminLevel()
+            || $user->hasRole([
+                'super_admin',
+                'director',
+                'admin',
+                'manager',
+                'finance',
+                'staff_accounting',
+                'accounting',
+                'auditor',
+                'cashier',
+            ])
+            || $user->hasPermission('report.view_financial')
+            || $user->hasPermission('accounting.view');
+    }
+
+    /**
+     * Query invoice non-proforma & non-cancelled (agar Proforma tidak menggandakan omzet/piutang).
+     */
+    private function commercialInvoicesQuery()
+    {
+        return Invoice::query()
+            ->where('status', '!=', 'cancelled')
+            ->where(function ($q) {
+                $q->whereNull('type')
+                  ->orWhereRaw("LOWER(type) != 'proforma'");
+            });
+    }
+
+    /**
+     * Daftar seluruh status shipment yang masih berjalan (belum completed / cancel).
+     */
+    private function activeShipmentStatuses(): array
+    {
+        return [
+            'pending',
+            'document_collection',
+            'in_progress',
+            'billing_issued',
+            'customs_released',
+            'on_board',
+            'in_transit',
+            're_export',
+        ];
     }
 
     public function updatedPeriod($value)
@@ -176,8 +228,8 @@ class Dashboard extends Component
             $currentShipments = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
                 ->whereBetween('created_at', [$startDate, $endDate])
                 ->count();
-            $currentRevenue = Invoice::whereBetween('invoice_date', [$startDate, $endDate])
-                ->where('status', '!=', 'cancelled')
+            $currentRevenue = $this->commercialInvoicesQuery()
+                ->whereBetween('invoice_date', [$startDate, $endDate])
                 ->sum('grand_total');
 
             $prevStart = match ($this->period) {
@@ -194,8 +246,8 @@ class Dashboard extends Component
             $prevShipments = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
                 ->whereBetween('created_at', [$prevStart, $prevEnd])
                 ->count();
-            $prevRevenue = Invoice::whereBetween('invoice_date', [$prevStart, $prevEnd])
-                ->where('status', '!=', 'cancelled')
+            $prevRevenue = $this->commercialInvoicesQuery()
+                ->whereBetween('invoice_date', [$prevStart, $prevEnd])
                 ->sum('grand_total');
 
             return [
@@ -212,7 +264,7 @@ class Dashboard extends Component
 
                 // ── Persediaan: keadaan saat ini, tidak ada kaitan periode ──
                 'total_shipments'     => Shipment::whereNotIn('status', ['cancel', 'cancelled'])->count(),
-                'active_shipments'    => Shipment::whereIn('status', ['pending', 'document_collection', 'in_progress', 'in_transit'])->count(),
+                'active_shipments'    => Shipment::whereIn('status', $this->activeShipmentStatuses())->count(),
                 'completed_shipments' => Shipment::where('status', 'completed')->count(),
                 'total_customers'     => Customer::whereHas('user', fn ($q) => $q->where('role', 'customer'))->count(),
                 'total_vendors'       => Vendor::count(),
@@ -239,17 +291,21 @@ class Dashboard extends Component
     public function getFinancialStats()
     {
         return Cache::remember("dashboard_financial_stats_v" . $this->statsVersion(), 300, function () {
+            $unpaidQuery = $this->commercialInvoicesQuery()->whereIn('status', ['unpaid', 'partial']);
+            $overdueQuery = (clone $unpaidQuery)->where('due_date', '<', now());
+
             return [
-            'unpaid_invoices' => Invoice::where('status', 'unpaid')->count(),
-            'unpaid_amount' => Invoice::where('status', 'unpaid')->sum('grand_total'),
-            'overdue_invoices' => Invoice::where('status', 'unpaid')->where('due_date', '<', now())->count(),
-            'overdue_amount' => Invoice::where('status', 'unpaid')->where('due_date', '<', now())->sum('grand_total'),
-            'paid_this_month' => Invoice::where('status', 'paid')
-                ->whereMonth('payment_date', now()->month)
-                ->whereYear('payment_date', now()->year)
-                ->sum('grand_total'),
-            'cash_in_today' => CashTransaction::whereDate('transaction_date', today())->where('type', 'in')->sum('amount'),
-            'cash_out_today' => CashTransaction::whereDate('transaction_date', today())->where('type', 'out')->sum('amount'),
+                'unpaid_invoices' => (clone $unpaidQuery)->count(),
+                'unpaid_amount' => (float) ((clone $unpaidQuery)->selectRaw('SUM(grand_total - COALESCE(total_paid, 0)) as outstanding')->value('outstanding') ?? 0),
+                'overdue_invoices' => (clone $overdueQuery)->count(),
+                'overdue_amount' => (float) ((clone $overdueQuery)->selectRaw('SUM(grand_total - COALESCE(total_paid, 0)) as outstanding')->value('outstanding') ?? 0),
+                'paid_this_month' => $this->commercialInvoicesQuery()
+                    ->where('status', 'paid')
+                    ->whereMonth('payment_date', now()->month)
+                    ->whereYear('payment_date', now()->year)
+                    ->sum('grand_total'),
+                'cash_in_today' => CashTransaction::whereDate('transaction_date', today())->where('type', 'in')->sum('amount'),
+                'cash_out_today' => CashTransaction::whereDate('transaction_date', today())->where('type', 'out')->sum('amount'),
             ];
         });
     }
@@ -267,7 +323,7 @@ class Dashboard extends Component
     {
         return Cache::remember('dashboard_action_items_v' . $this->statsVersion(), 60, function () {
             $items = [];
-            $berjalan = ['pending', 'document_collection', 'in_progress', 'in_transit'];
+            $berjalan = $this->activeShipmentStatuses();
 
             $etaTerlewat = Shipment::whereIn('status', $berjalan)
                 ->whereNotNull('estimated_arrival')
@@ -282,7 +338,26 @@ class Dashboard extends Component
                 ];
             }
 
-            $overdueCount = Invoice::where('status', 'unpaid')->where('due_date', '<', now())->count();
+            // Tenggat Impor / Ekspor Sementara mendekati batas (<= 14 hari atau sudah lewat)
+            if (\Illuminate\Support\Facades\Schema::hasColumn('shipments', 'customs_deadline_at')) {
+                $customsDeadlineSoon = Shipment::whereIn('status', $berjalan)
+                    ->whereNotNull('customs_deadline_at')
+                    ->whereDate('customs_deadline_at', '<=', today()->addDays(14))
+                    ->count();
+                if ($customsDeadlineSoon > 0) {
+                    $items[] = [
+                        'level' => 'danger', 'icon' => '⏱️', 'count' => $customsDeadlineSoon,
+                        'title' => 'Tenggat Impor/Ekspor Sementara ≤14 hari',
+                        'message' => 'Segera proses Re-Ekspor / Re-Impor atau perpanjangan SKEP sebelum jatuh tempo',
+                        'link' => route('admin.shipments.index', ['filterCustomsRegime' => 'temporary']),
+                    ];
+                }
+            }
+
+            $overdueCount = $this->commercialInvoicesQuery()
+                ->whereIn('status', ['unpaid', 'partial'])
+                ->where('due_date', '<', now())
+                ->count();
             if ($overdueCount > 0) {
                 $items[] = [
                     'level' => 'danger', 'icon' => '🧾', 'count' => $overdueCount,
@@ -341,6 +416,42 @@ class Dashboard extends Component
                 ];
             }
 
+            // Shipment Impor/Ekspor Jalur Hijau/Merah yang belum dilengkapi nama Petugas BC
+            if (\Illuminate\Support\Facades\Schema::hasColumn('shipments', 'customs_doc_officer')) {
+                $unassignedOfficers = Shipment::whereNotIn('status', ['cancel', 'cancelled'])
+                    ->whereIn('service_type', ['import', 'export'])
+                    ->whereIn('lane_status', ['green', 'red'])
+                    ->where(function ($sub) {
+                        $sub->whereNull('customs_doc_officer')
+                            ->orWhere('customs_doc_officer', '')
+                            ->orWhere(function ($red) {
+                                $red->where('lane_status', 'red')
+                                    ->where(fn ($g) => $g->whereNull('customs_goods_officer')->orWhere('customs_goods_officer', ''));
+                            });
+                    })
+                    ->count();
+                if ($unassignedOfficers > 0) {
+                    $items[] = [
+                        'level' => 'info', 'icon' => '👮', 'count' => $unassignedOfficers,
+                        'title' => 'Petugas BC belum dilengkapi',
+                        'message' => 'Shipment Jalur Hijau/Merah menunggu input nama PFPD/PPDE atau Pemeriksa Barang',
+                        'link' => route('admin.shipments.index', ['filterOfficer' => '__unassigned__']),
+                    ];
+                }
+            }
+
+            if (\Illuminate\Support\Facades\Schema::hasTable('mora_leads')) {
+                $newLeads = MoraLead::where('status', 'new')->count();
+                if ($newLeads > 0) {
+                    $items[] = [
+                        'level' => 'info', 'icon' => '🔥', 'count' => $newLeads,
+                        'title' => 'MORA Leads baru menunggu follow-up',
+                        'message' => 'Prospek masuk belum dihubungi tim sales',
+                        'link' => route('admin.mora-leads'),
+                    ];
+                }
+            }
+
             $unreadEmails = Email::where('is_read', false)->count();
             if ($unreadEmails > 0) {
                 $items[] = [
@@ -378,8 +489,8 @@ class Dashboard extends Component
             ->pluck('count', 'month')
             ->toArray();
 
-        $revenue = Invoice::whereBetween('invoice_date', [$awal, $akhir])
-            ->where('status', '!=', 'cancelled')
+        $revenue = $this->commercialInvoicesQuery()
+            ->whereBetween('invoice_date', [$awal, $akhir])
             ->selectRaw($this->monthExpr('invoice_date') . ' as month, SUM(grand_total) as total')
             ->groupBy('month')
             ->pluck('total', 'month')
@@ -424,6 +535,7 @@ class Dashboard extends Component
                 ->withCount(['shipments' => fn ($q) => $q->whereNotIn('status', ['cancel', 'cancelled'])->whereBetween('created_at', [$range['start'], $range['end']])])
                 ->withSum(
                     ['invoices' => fn ($q) => $q->where('status', '!=', 'cancelled')
+                        ->where(fn ($t) => $t->whereNull('type')->orWhereRaw("LOWER(type) != 'proforma'"))
                         ->whereBetween('invoice_date', [$range['start'], $range['end']])],
                     'grand_total'
                 )
@@ -456,13 +568,13 @@ class Dashboard extends Component
             // dipilih langkah yang lebih pekat supaya keempatnya tetap terbedakan
             // oleh mata yang buta warna — sudah diuji dengan validator palet.
             $urutan = [
-                'pending'             => ['label' => 'Menunggu',   'color' => '#d97706'],
-                'document_collection' => ['label' => 'Dokumen',    'color' => '#4f46e5'],
-                'in_progress'         => ['label' => 'Proses',     'color' => '#0891b2'],
-                'in_transit'          => ['label' => 'Perjalanan', 'color' => '#9333ea'],
+                'pending'             => ['label' => 'Menunggu',   'color' => '#d97706', 'statuses' => ['pending']],
+                'document_collection' => ['label' => 'Dokumen',    'color' => '#4f46e5', 'statuses' => ['document_collection']],
+                'in_progress'         => ['label' => 'Proses',     'color' => '#0891b2', 'statuses' => ['in_progress', 'billing_issued', 'customs_released', 're_export']],
+                'in_transit'          => ['label' => 'Perjalanan', 'color' => '#9333ea', 'statuses' => ['in_transit', 'on_board']],
             ];
 
-            $counts = Shipment::whereIn('status', array_keys($urutan))
+            $counts = Shipment::whereIn('status', $this->activeShipmentStatuses())
                 ->selectRaw('status, COUNT(*) as count')
                 ->groupBy('status')
                 ->pluck('count', 'status')
@@ -471,7 +583,10 @@ class Dashboard extends Component
             $total = array_sum($counts);
             $tahap = [];
             foreach ($urutan as $status => $meta) {
-                $jumlah = (int) ($counts[$status] ?? 0);
+                $jumlah = 0;
+                foreach ($meta['statuses'] as $st) {
+                    $jumlah += (int) ($counts[$st] ?? 0);
+                }
                 $tahap[] = [
                     'status'  => $status,
                     'label'   => $meta['label'],
@@ -521,11 +636,19 @@ class Dashboard extends Component
             }
 
             // ── Data live dari portal: 2026 s.d sekarang ─────────────────────
-            $portalRevenue = Invoice::where('invoice_date', '>=', '2026-01-01')
-                ->where('status', '!=', 'cancelled')
+            $portalRevenue = $this->commercialInvoicesQuery()
+                ->where('invoice_date', '>=', '2026-01-01')
                 ->selectRaw($this->yearMonthExpr('invoice_date') . " as period, SUM(grand_total) as total")
                 ->groupBy('period')
                 ->orderBy('period')
+                ->pluck('total', 'period')
+                ->toArray();
+
+            $portalCost = JobCost::join('shipments', 'job_costs.shipment_id', '=', 'shipments.id')
+                ->where('shipments.created_at', '>=', '2026-01-01')
+                ->whereNotIn('shipments.status', ['cancel', 'cancelled'])
+                ->selectRaw($this->yearMonthExpr('shipments.created_at') . " as period, SUM(job_costs.amount) as total")
+                ->groupBy('period')
                 ->pluck('total', 'period')
                 ->toArray();
 
@@ -534,9 +657,11 @@ class Dashboard extends Component
             $end   = now()->startOfMonth();
             while ($start->lte($end)) {
                 $p = $start->format('Y-m');
+                $revMonth = (float) ($portalRevenue[$p] ?? 0);
+                $costMonth = (float) ($portalCost[$p] ?? 0);
                 $labels[]  = $start->format('M Y') . ' *';
-                $revenue[] = (float) ($portalRevenue[$p] ?? 0);
-                $gross[]   = 0; // portal belum punya gross profit per bulan
+                $revenue[] = $revMonth;
+                $gross[]   = $revMonth - $costMonth;
                 $start->addMonth();
             }
 
@@ -566,12 +691,20 @@ class Dashboard extends Component
                     ];
                 }
             }
-            // 2026 dari portal
-            $rev2026 = Invoice::where('invoice_date', '>=', '2026-01-01')
-                ->where('status', '!=', 'cancelled')
+            // 2026 dari portal (Revenue komersial - JobCost = Gross Profit)
+            $rev2026 = (float) $this->commercialInvoicesQuery()
+                ->where('invoice_date', '>=', '2026-01-01')
                 ->sum('grand_total');
-            if ($rev2026 > 0) {
-                $annualSummary['2026'] = ['revenue' => $rev2026, 'gross_profit' => 0, 'net_profit' => 0];
+            $cost2026 = (float) JobCost::join('shipments', 'job_costs.shipment_id', '=', 'shipments.id')
+                ->where('shipments.created_at', '>=', '2026-01-01')
+                ->whereNotIn('shipments.status', ['cancel', 'cancelled'])
+                ->sum('job_costs.amount');
+            if ($rev2026 > 0 || $cost2026 > 0) {
+                $annualSummary['2026'] = [
+                    'revenue' => $rev2026,
+                    'gross_profit' => $rev2026 - $cost2026,
+                    'net_profit' => 0,
+                ];
             }
             ksort($annualSummary);
 
@@ -638,6 +771,7 @@ class Dashboard extends Component
             'growthData' => $this->getGrowthChartData(),
             'netProfit' => $this->getNetProfitTrend(),
             'comparisonLabel' => $this->getComparisonLabel(),
+            'canViewFinancials' => $this->canViewFinancials(),
         ])->layout('layouts.admin');
     }
 }

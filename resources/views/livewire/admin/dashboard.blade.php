@@ -216,6 +216,7 @@
         </a>
 
         {{-- Revenue --}}
+        @if($canViewFinancials ?? false)
         <div title="Total Pendapatan: Rp {{ number_format($mainStats['current_revenue'] ?? 0, 0, ',', '.') }}"
              class="bg-white p-5 rounded-2xl shadow-sm border border-gray-100">
             <div class="flex items-center justify-between mb-2.5">
@@ -235,6 +236,7 @@
                 @endif
             </p>
         </div>
+        @endif
 
         {{-- Customers --}}
         <a href="{{ route('admin.customers.index') }}" 
@@ -266,6 +268,7 @@
     </div>
 
     {{-- ===== RINGKASAN KEUANGAN ELEGAN (CLEAN EXECUTIVE CARDS) ===== --}}
+    @if($canViewFinancials ?? false)
     @php
         $adaAngkaKeuangan = ($financialStats['unpaid_invoices'] ?? 0) > 0
             || ($financialStats['overdue_invoices'] ?? 0) > 0
@@ -332,9 +335,10 @@
         <a href="{{ route('admin.invoices.index') }}" class="ml-auto font-bold text-blue-600 hover:underline">Buka Invoicing &rarr;</a>
     </div>
     @endif
+    @endif
 
     {{-- ===== CHARTS ROW (GRAFIK BULANAN TAHUN BERJALAN) ===== --}}
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <div class="grid grid-cols-1 {{ ($canViewFinancials ?? false) ? 'lg:grid-cols-2' : '' }} gap-6">
         {{-- Shipment Chart --}}
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
             <div class="flex items-center justify-between mb-4">
@@ -352,6 +356,7 @@
         </div>
 
         {{-- Revenue Chart --}}
+        @if($canViewFinancials ?? false)
         <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
             <div class="flex items-center justify-between mb-4">
                 <div>
@@ -366,6 +371,7 @@
                 <canvas id="revenueChart"></canvas>
             </div>
         </div>
+        @endif
     </div>
 
     {{-- ===== BOTTOM ROW: PIPELINE, TOP CUSTOMERS, RECENT SHIPMENTS ===== --}}
@@ -502,6 +508,7 @@
     </div>
 
     {{-- ===== SECTION: PERTUMBUHAN BISNIS MULTI-TAHUN (ACCURATE + PORTAL) ===== --}}
+    @if($canViewFinancials ?? false)
     <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2 mb-6">
             <div>
@@ -604,6 +611,7 @@
             <canvas id="growthChart"></canvas>
         </div>
     </div>
+    @endif
 
     {{-- ===== SCRIPT CHART.JS DENGAN STYLING MODERN ===== --}}
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
