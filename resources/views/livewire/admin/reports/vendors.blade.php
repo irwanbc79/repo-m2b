@@ -65,6 +65,7 @@
                                 @elseif(($v->category ?? '') == 'PPJK') bg-purple-100 text-purple-700
                                 @elseif(($v->category ?? '') == 'Depo') bg-green-100 text-green-700
                                 @elseif(($v->category ?? '') == 'TPS') bg-orange-100 text-orange-700
+                                @elseif(($v->category ?? '') == 'Cold Storage') bg-sky-100 text-sky-700
                                 @elseif(($v->category ?? '') == 'Shipping Line') bg-cyan-100 text-cyan-700
                                 @else bg-gray-100 text-gray-700 @endif">
                                 {{ $v->category ?? '-' }}

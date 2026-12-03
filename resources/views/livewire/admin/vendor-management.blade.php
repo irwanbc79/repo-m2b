@@ -16,7 +16,7 @@
     @endif
 
     {{-- STATS CARDS --}}
-    <div class="grid grid-cols-3 md:grid-cols-5 lg:grid-cols-10 gap-3">
+    <div class="grid grid-cols-3 md:grid-cols-6 lg:grid-cols-11 gap-3">
         <div class="bg-white rounded-xl p-3 shadow-sm border border-gray-100 text-center cursor-pointer hover:shadow-md transition" wire:click="$set('filterCategory', '')">
             <p class="text-xl font-black text-gray-800">{{ $stats["total"] ?? 0 }}</p>
             <p class="text-[10px] text-gray-500">Total</p>
@@ -53,6 +53,10 @@
             <p class="text-xl font-black text-rose-600">{{ $stats["airline"] ?? 0 }}</p>
             <p class="text-[10px] text-gray-500">✈️ Airline</p>
         </div>
+        <div class="bg-sky-50 rounded-xl p-3 shadow-sm border border-sky-100 text-center cursor-pointer hover:shadow-md transition {{ $filterCategory == 'Cold Storage' ? 'ring-2 ring-sky-500' : '' }}" wire:click="$set('filterCategory', 'Cold Storage')">
+            <p class="text-xl font-black text-sky-600">{{ $stats["cold_storage"] ?? 0 }}</p>
+            <p class="text-[10px] text-gray-500">❄️ Cold Storage</p>
+        </div>
         <div class="bg-gray-50 rounded-xl p-3 shadow-sm border border-gray-200 text-center cursor-pointer hover:shadow-md transition {{ $filterCategory == 'Lainnya' ? 'ring-2 ring-gray-500' : '' }}" wire:click="$set('filterCategory', 'Lainnya')">
             <p class="text-xl font-black text-gray-600">{{ $stats["lainnya"] ?? 0 }}</p>
             <p class="text-[10px] text-gray-500">📁 Lainnya</p>
@@ -70,6 +74,7 @@
                     <option value="Shipping Line">🚢 Shipping Line</option>
                     <option value="PPJK">📋 PPJK</option>
                     <option value="Warehouse">🏭 Warehouse</option>
+                    <option value="Cold Storage">❄️ Cold Storage</option>
                     <option value="Airline">✈️ Airline</option>
                     <option value="Ground Handling">🛠️ Ground Handling</option>
                     <option value="TPS">📦 TPS (Lini I dan Lini II - FCL dan LCL)</option>
@@ -222,6 +227,7 @@
                                     <option value="Trucking">Trucking</option>
                                     <option value="PPJK">PPJK</option>
                                     <option value="Warehouse">Warehouse</option>
+                                    <option value="Cold Storage">Cold Storage</option>
                                     <option value="Airline">Airline</option>
                                     <option value="Ground Handling">Ground Handling</option>
                                     <option value="TPS">TPS (Lini I dan Lini II - FCL dan LCL)</option>

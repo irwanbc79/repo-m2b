@@ -3593,6 +3593,10 @@
     border-color: var(--color-rose-400);
   }
 
+  .border-sky-100 {
+    border-color: var(--color-sky-100);
+  }
+
   .border-sky-200 {
     border-color: var(--color-sky-200);
   }
@@ -8209,6 +8213,10 @@
     --tw-ring-color: var(--color-rose-500);
   }
 
+  .ring-sky-500 {
+    --tw-ring-color: var(--color-sky-500);
+  }
+
   .ring-slate-200\/80 {
     --tw-ring-color: #e2e8f0cc;
   }
@@ -10952,6 +10960,10 @@
       grid-template-columns: repeat(5, minmax(0, 1fr));
     }
 
+    .md\:grid-cols-6 {
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+
     .md\:flex-row {
       flex-direction: row;
     }
@@ -11177,8 +11189,8 @@
       grid-template-columns: repeat(8, minmax(0, 1fr));
     }
 
-    .lg\:grid-cols-10 {
-      grid-template-columns: repeat(10, minmax(0, 1fr));
+    .lg\:grid-cols-11 {
+      grid-template-columns: repeat(11, minmax(0, 1fr));
     }
 
     .lg\:grid-cols-12 {

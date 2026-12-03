@@ -102,10 +102,11 @@ class VendorManagement extends Component
             'depo' => Vendor::where('category', 'Depo')->count(),
             'ppjk' => Vendor::where('category', 'PPJK')->count(),
             'warehouse' => Vendor::where('category', 'Warehouse')->count(),
+            'cold_storage' => Vendor::where('category', 'Cold Storage')->count(),
             'airline' => Vendor::where('category', 'Airline')->count(),
             'ground_handling' => Vendor::where('category', 'Ground Handling')->count(),
             'operator_pelabuhan' => Vendor::where('category', 'Operator Pelabuhan')->count(),
-            'lainnya' => Vendor::whereNotIn('category', ['Trucking', 'Shipping Line', 'PPJK', 'Warehouse', 'Airline', 'Ground Handling', 'TPS', 'Operator Pelabuhan', 'Depo'])->count(),
+            'lainnya' => Vendor::whereNotIn('category', ['Trucking', 'Shipping Line', 'PPJK', 'Warehouse', 'Cold Storage', 'Airline', 'Ground Handling', 'TPS', 'Operator Pelabuhan', 'Depo'])->count(),
         ];
     }
 
