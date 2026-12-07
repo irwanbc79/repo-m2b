@@ -168,7 +168,7 @@ class CashierPhase1ControlsTest extends TestCase
         $tx->refresh();
 
         $this->assertTrue($tx->isApproved());
-        $this->assertNotNull($tx->journal_id);
+        $this->assertNull($tx->journal_id);
         $this->assertStringContainsString('porter', $tx->approval_note);
     }
 

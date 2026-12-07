@@ -170,14 +170,15 @@ class CashierService
             $data = $this->payloadFromTransaction($cashTransaction);
             $accounts = $this->determineAccounts($data);
 
-            $journal = $this->createJournal($data, $accounts);
+            $autoJournal = (bool) config('cashier.auto_journal_on_approval', false);
+            $journal = $autoJournal ? $this->createJournal($data, $accounts) : null;
 
             $cashTransaction->update([
                 'account_id' => $accounts['debit_account']->id,
                 'counter_account_id' => $accounts['credit_account']->id,
-                'journal_id' => $journal->id,
-                'is_posted' => true,
-                'posted_at' => now(),
+                'journal_id' => $journal?->id,
+                'is_posted' => (bool) $journal,
+                'posted_at' => $journal ? now() : null,
                 'approval_status' => CashTransaction::STATUS_APPROVED,
                 'approved_by' => $approverId,
                 'approved_at' => now(),

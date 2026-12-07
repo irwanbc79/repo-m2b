@@ -1190,8 +1190,8 @@
                                     <span class="text-[11px] text-gray-400 px-1" title="Anda yang menginput transaksi ini, jadi tidak bisa memverifikasinya sendiri">input sendiri</span>
                                     @else
                                     <button wire:click="approveTransaction({{ $trx['id'] }})"
-                                            wire:confirm="Setujui transaksi ini? Jurnalnya akan langsung terbentuk dan masuk pembukuan."
-                                            class="p-1.5 text-green-600 hover:bg-green-100 rounded-lg transition" title="Setujui &amp; bukukan">
+                                            wire:confirm="{{ config('cashier.auto_journal_on_approval', false) ? 'Setujui transaksi ini? Jurnalnya akan langsung terbentuk dan masuk pembukuan.' : 'Setujui transaksi kasir ini? Data tersimpan di buku Kasir tanpa otomatis masuk Jurnal Umum.' }}"
+                                            class="p-1.5 text-green-600 hover:bg-green-100 rounded-lg transition" title="{{ config('cashier.auto_journal_on_approval', false) ? 'Setujui & bukukan' : 'Setujui transaksi kasir' }}">
                                         <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                                     </button>
                                     <button wire:click="openRejectModal({{ $trx['id'] }})"

@@ -667,7 +667,10 @@ class SimpleCashier extends Component
             );
 
             $this->loadRecentTransactions();
-            session()->flash('success', 'Transaksi diverifikasi dan sudah masuk pembukuan.');
+            $autoJournal = (bool) config('cashier.auto_journal_on_approval', false);
+            session()->flash('success', $autoJournal
+                ? 'Transaksi diverifikasi dan sudah masuk pembukuan.'
+                : 'Transaksi kasir diverifikasi (stay di Kasir, tanpa auto-jurnal).');
         } catch (\Exception $e) {
             session()->flash('error', 'Gagal memverifikasi: ' . $e->getMessage());
         }

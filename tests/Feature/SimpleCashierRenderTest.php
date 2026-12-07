@@ -168,6 +168,7 @@ class SimpleCashierRenderTest extends TestCase
 
     public function test_accounting_bisa_edit_nominal_transaksi_disetujui_dengan_alasan_dan_sinkron_jurnal(): void
     {
+        config(['cashier.auto_journal_on_approval' => true]);
         $trx = $this->buatTransaksiPending();
         $service = app(\App\Services\CashierService::class);
         $service->approveTransaction($trx, $this->accounting->id, 'Disetujui awal');

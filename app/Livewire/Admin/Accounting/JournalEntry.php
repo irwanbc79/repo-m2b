@@ -335,23 +335,23 @@ class JournalEntry extends Component
                     throw new \Exception("Anda hanya bisa menghapus jurnal yang Anda buat sendiri.");
                 }
 
-                // 1. CEK RELASI KE KASIR & VALIDASI STATUS 'DRAFT'
+                // 1. CEK RELASI KE KASIR (OPSI A — Aman untuk Audit)
+                $detachedFromCashier = false;
                 if (method_exists($journal, 'cashTransactions') && $journal->cashTransactions()->exists()) {
                     $linkedTransaction = $journal->cashTransactions()->first();
 
-                    // VALIDASI: jurnal milik transaksi kasir yang sudah
-                    // diverifikasi accounting tidak boleh dihapus — koreksinya
-                    // lewat jurnal balik.
-                    //
-                    // (Dulu di sini dicek $linkedTransaction->status, kolom yang
-                    // tidak pernah ada di tabel cash_transactions, sehingga
-                    // isset() selalu false dan penjaganya tidak pernah aktif.)
-                    if ($linkedTransaction->isApproved()) {
-                        throw new \Exception("Gagal Hapus: Jurnal ini milik transaksi Kasir yang sudah diverifikasi accounting. Buat jurnal balik bila perlu koreksi.");
+                    if ($linkedTransaction->isApproved() && !$isAccountingOrAdmin) {
+                        throw new \Exception("Gagal Hapus: Jurnal ini milik transaksi Kasir yang sudah diverifikasi accounting. Hanya Accounting/Manager yang dapat menghapusnya.");
                     }
 
-                    // Hapus transaksi kasirnya dulu agar Foreign Key tidak bentrok
-                    $linkedTransaction->delete();
+                    // Lepas keterkaitan jurnal dari transaksi kasir agar histori di menu Kasir
+                    // tetap aman (tidak ikut terhapus) saat jurnal dibersihkan.
+                    $journal->cashTransactions()->update([
+                        'journal_id' => null,
+                        'is_posted'  => false,
+                        'posted_at'  => null,
+                    ]);
+                    $detachedFromCashier = true;
                 }
 
                 // 2. ROLLBACK SALDO AKUN
@@ -373,7 +373,8 @@ class JournalEntry extends Component
                 }
 
                 // Log sebelum hapus
-                \App\Models\ActivityLog::record('Accounting', 'DELETE_JOURNAL', $journal->journal_number, "Hapus jurnal {$journal->journal_number}: {$journal->description} (Rp " . number_format($journal->items->sum('debit'), 0, ',', '.') . ")");
+                $detachNote = $detachedFromCashier ? ' [Dilepas dari transaksi Kasir; catatan Kasir tetap dipertahankan]' : '';
+                \App\Models\ActivityLog::record('Accounting', 'DELETE_JOURNAL', $journal->journal_number, "Hapus jurnal {$journal->journal_number}: {$journal->description} (Rp " . number_format($journal->items->sum('debit'), 0, ',', '.') . "){$detachNote}");
 
                 // 3. HAPUS DATA JURNAL
                 $journal->items()->delete(); 

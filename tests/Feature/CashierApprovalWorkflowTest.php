@@ -80,8 +80,23 @@ class CashierApprovalWorkflowTest extends TestCase
         $this->assertSame(0, \App\Models\Journal::count(), 'Belum ada jurnal apa pun sebelum verifikasi.');
     }
 
+    public function test_verifikasi_kasir_default_stay_di_kasir_tanpa_jurnal(): void
+    {
+        $tx = $this->submitAsKasir();
+
+        app(CashierService::class)->approveTransaction($tx, $this->accounting->id);
+        $tx->refresh();
+
+        $this->assertTrue($tx->isApproved());
+        $this->assertNull($tx->journal_id, 'Default mode: Kasir stay di Kasir, tidak auto-jurnal.');
+        $this->assertFalse((bool) $tx->is_posted);
+        $this->assertSame($this->accounting->id, $tx->approved_by);
+        $this->assertSame(0, \App\Models\Journal::count());
+    }
+
     public function test_verifikasi_accounting_membentuk_jurnal_seimbang(): void
     {
+        config(['cashier.auto_journal_on_approval' => true]);
         $tx = $this->submitAsKasir();
 
         app(CashierService::class)->approveTransaction($tx, $this->accounting->id);

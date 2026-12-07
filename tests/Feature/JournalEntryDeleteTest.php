@@ -89,4 +89,64 @@ class JournalEntryDeleteTest extends TestCase
         $this->assertEquals(1000000, $this->cashAccount->fresh()->current_balance);
         $this->assertEquals(0, $this->expenseAccount->fresh()->current_balance);
     }
+
+    public function test_accounting_can_delete_approved_cashier_journal_and_keep_cash_transaction_intact(): void
+    {
+        $journal = Journal::create([
+            'journal_number' => 'JV-TEST-CAS-01',
+            'transaction_date' => '2026-12-01',
+            'description' => 'Pembayaran Kasir Terlanjur Terjurnal',
+            'status' => 'posted',
+            'created_by' => $this->staffAccounting->id,
+        ]);
+
+        JournalItem::create([
+            'journal_id' => $journal->id,
+            'account_id' => $this->expenseAccount->id,
+            'debit' => 300000,
+            'credit' => 0,
+        ]);
+        JournalItem::create([
+            'journal_id' => $journal->id,
+            'account_id' => $this->cashAccount->id,
+            'debit' => 0,
+            'credit' => 300000,
+        ]);
+
+        $this->expenseAccount->update(['current_balance' => 300000]);
+        $this->cashAccount->update(['current_balance' => 700000]);
+
+        $cashTx = \App\Models\CashTransaction::create([
+            'transaction_date' => '2026-12-01',
+            'type' => 'out',
+            'amount' => 300000,
+            'account_id' => $this->expenseAccount->id,
+            'counter_account_id' => $this->cashAccount->id,
+            'description' => 'Biaya operasional kasir',
+            'journal_id' => $journal->id,
+            'is_posted' => true,
+            'posted_at' => now(),
+            'approval_status' => \App\Models\CashTransaction::STATUS_APPROVED,
+            'approved_by' => $this->staffAccounting->id,
+            'approved_at' => now(),
+            'created_by' => $this->otherStaff->id,
+        ]);
+
+        Livewire::actingAs($this->staffAccounting)
+            ->test(JournalEntry::class)
+            ->call('delete', $journal->id)
+            ->assertSee('Jurnal Entry dan keterkaitan data berhasil dihapus');
+
+        // Jurnal & items terhapus, saldo kembali
+        $this->assertDatabaseMissing('journals', ['id' => $journal->id]);
+        $this->assertDatabaseMissing('journal_items', ['journal_id' => $journal->id]);
+        $this->assertEquals(1000000, $this->cashAccount->fresh()->current_balance);
+        $this->assertEquals(0, $this->expenseAccount->fresh()->current_balance);
+
+        // Opsi A: Transaksi di menu Kasir TETAP ADA & hanya dilepas link jurnalnya
+        $cashTx->refresh();
+        $this->assertNull($cashTx->journal_id);
+        $this->assertFalse((bool) $cashTx->is_posted);
+        $this->assertTrue($cashTx->isApproved());
+    }
 }

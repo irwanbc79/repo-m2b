@@ -57,4 +57,16 @@ return [
     |
     */
     'require_proof_on_approval' => true,
+
+    /*
+    |--------------------------------------------------------------------------
+    | Auto-Jurnal Saat Verifikasi Kasir
+    |--------------------------------------------------------------------------
+    |
+    | Jika false, menu Kasir hanya mencatat mutasi kas internal (stay di Kasir)
+    | tanpa otomatis membuat Jurnal Umum saat diverifikasi. Penjurnalan otomatis
+    | tetap berjalan dari menu Invoicing (savePaymentNew -> processPayment).
+    |
+    */
+    'auto_journal_on_approval' => env('CASHIER_AUTO_JOURNAL', false),
 ];

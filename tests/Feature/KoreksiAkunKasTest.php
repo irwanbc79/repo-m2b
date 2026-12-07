@@ -68,6 +68,7 @@ class KoreksiAkunKasTest extends TestCase
     {
         $bank = Account::where('code', '1103')->first();
 
+        config(['cashier.auto_journal_on_approval' => true]);
         $trx = app(CashierService::class)->submitForApproval([
             'type' => 'out',
             'cost_category' => 'shipment',
