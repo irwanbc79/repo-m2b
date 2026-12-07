@@ -400,4 +400,57 @@ class LinkedShipmentDossierTest extends TestCase
             ->assertSee('RED-001')
             ->assertDontSee('GRN-001');
     }
+
+    public function test_completed_re_export_shipment_shows_distinct_status_and_tailored_email(): void
+    {
+        $staff = User::factory()->create([
+            'role' => 'staff_ppjk',
+            'roles' => ['staff_ppjk'],
+            'is_active' => true,
+        ]);
+        [$custUser, $customer] = $this->createCustomerWithUser('CUST-RE-99', 'PT Dira Baraka Mulia');
+
+        $parentImport = Shipment::create([
+            'customer_id' => $customer->id,
+            'awb_number' => 'IMP-261114-143',
+            'service_type' => 'import',
+            'shipment_type' => 'sea',
+            'origin' => 'Ningbo, China',
+            'destination' => 'Belawan, Indonesia',
+            'commodity' => 'Cooling Room',
+            'status' => Shipment::STATUS_COMPLETED,
+            'customs_regime' => Shipment::REGIME_RE_EXPORT_REJECTION,
+            'customs_reference_number' => 'S-999/KPU/2026',
+        ]);
+
+        Shipment::create([
+            'customer_id' => $customer->id,
+            'parent_shipment_id' => $parentImport->id,
+            'awb_number' => 'IMP-261114-143-RE',
+            'service_type' => 'export',
+            'shipment_type' => 'sea',
+            'origin' => 'Belawan, Indonesia',
+            'destination' => 'Ningbo, China',
+            'commodity' => 'Cooling Room',
+            'status' => Shipment::STATUS_COMPLETED,
+            'customs_regime' => Shipment::REGIME_RE_EXPORT_REJECTION,
+        ]);
+
+        $this->assertTrue($parentImport->isCompletedAsReExport());
+        $this->assertSame('Selesai (Re-Ekspor)', $parentImport->getEffectiveStatusLabel('id'));
+
+        Livewire::actingAs($staff)
+            ->test(\App\Livewire\Admin\ShipmentManagement::class)
+            ->assertSee('Selesai (Re-Ekspor)');
+
+        Livewire::actingAs($custUser)
+            ->test(\App\Livewire\Customer\ShipmentList::class)
+            ->assertSee('Selesai (Re-Ekspor)');
+
+        $mailable = new \App\Mail\ShipmentStatusUpdated($parentImport);
+        $mailable->assertHasSubject('Pembaruan Status Pengiriman (Re-Ekspor) - IMP-261114-143');
+        $mailable->assertSeeInHtml('SELESAI (RE-EKSPOR)');
+        $mailable->assertSeeInHtml('tidak mendapatkan persetujuan pengeluaran (SPPB)');
+        $mailable->assertSeeInHtml('IMP-261114-143-RE');
+    }
 }

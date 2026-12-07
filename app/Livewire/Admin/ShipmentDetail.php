@@ -512,10 +512,11 @@ class ShipmentDetail extends Component
         $this->shipment->update($this->form);
 
         if ($oldStatus !== $this->form['status']) {
-            ActivityLog::record('Shipment', 'UPDATE STATUS', $this->shipment->awb_number, "Status otomatis berubah ke '{$this->form['status']}'");
+            $effectiveStatusLabel = $this->shipment->fresh()->getEffectiveStatusLabel();
+            ActivityLog::record('Shipment', 'UPDATE STATUS', $this->shipment->awb_number, "Status otomatis berubah ke '{$effectiveStatusLabel}'");
             
             // --- PANGGIL NOTIFIKASI JIKA STATUS SHIPMENT BERUBAH ---
-            $this->sendUpdateNotification($this->form['status'], "STATUS SHIPMENT BERUBAH");
+            $this->sendUpdateNotification($effectiveStatusLabel, "STATUS SHIPMENT BERUBAH");
             
         } else {
             ActivityLog::record('Shipment', 'UPDATE INFO', $this->shipment->awb_number, "Mengubah detail shipment.");

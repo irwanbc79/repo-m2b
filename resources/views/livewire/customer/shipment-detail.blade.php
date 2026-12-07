@@ -132,8 +132,8 @@
             <div class="flex flex-col items-end gap-1.5">
                 <span class="text-xs uppercase tracking-widest text-blue-300">Status</span>
                 <div class="flex items-center gap-2">
-                    <span class="bg-white/10 px-3 py-1 rounded text-sm font-bold border border-white/20 capitalize">
-                        {{ $currentStepLabel ?? str_replace('_', ' ', $shipment->status) }}
+                    <span class="px-3 py-1 rounded text-sm font-bold border capitalize {{ $shipment->isCompletedAsReExport() ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-white/10 border-white/20' }}">
+                        {{ $shipment->isCompletedAsReExport() ? '↩️ Selesai (Re-Ekspor)' : ($currentStepLabel ?? str_replace('_', ' ', $shipment->status)) }}
                     </span>
                     @php
                         $custLane = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
@@ -146,6 +146,18 @@
                 </div>
             </div>
         </div>
+
+        @if($shipment->isCompletedAsReExport())
+        <div class="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-start gap-3">
+            <span class="text-xl shrink-0">↩️</span>
+            <div class="text-xs text-amber-900 leading-relaxed">
+                <p class="font-black uppercase tracking-wide text-amber-950">Status Penyelesaian: Re-Ekspor ke Negara Asal</p>
+                <p class="mt-0.5">
+                    Pengiriman impor ini <strong>tidak mendapatkan persetujuan pengeluaran (SPPB) untuk beredar bebas di Indonesia</strong>, dan telah diselesaikan melalui prosedur <strong>Re-Ekspor</strong> (dikembalikan ke negara asal / luar daerah pabean).
+                </p>
+            </div>
+        </div>
+        @endif
 
         {{-- LOGIC TRACKER --}}
         <div class="p-8 border-b border-gray-100 overflow-x-auto">

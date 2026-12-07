@@ -753,7 +753,13 @@
                         </td>
                         <td class="px-4 py-3">
                             @php
+                                $isReExportDone = $shipment->isCompletedAsReExport();
                                 $statusColors = ['pending' => 'bg-yellow-100 text-yellow-700', 'document_collection' => 'bg-indigo-100 text-indigo-700', 'in_progress' => 'bg-blue-100 text-blue-700', 'in_transit' => 'bg-purple-100 text-purple-700', 'completed' => 'bg-green-100 text-green-700', 're_export' => 'bg-rose-100 text-rose-700', 'cancel' => 'bg-red-100 text-red-700'];
+                                $badgeColor = $isReExportDone ? 'bg-amber-100 text-amber-800 border border-amber-300' : ($statusColors[$shipment->status] ?? 'bg-gray-100 text-gray-700');
+                                $statusText = $isReExportDone ? '↩️ Selesai (Re-Ekspor)' : null;
+                                $statusTitle = $isReExportDone
+                                    ? 'Selesai melalui prosedur Re-Ekspor (barang dikembalikan ke negara asal, bukan SPPB impor bebas)'
+                                    : ucfirst(str_replace('_', ' ', $shipment->status ?? 'N/A'));
                             @endphp
                             @php
                                 // Label pendek supaya chip tidak pecah dua baris dan
@@ -768,8 +774,8 @@
                                     'cancel' => 'Batal',
                                 ];
                             @endphp
-                            <span class="inline-block whitespace-nowrap px-3 py-1 text-xs font-semibold rounded-full {{ $statusColors[$shipment->status] ?? 'bg-gray-100 text-gray-700' }}"
-                                title="{{ ucfirst(str_replace('_', ' ', $shipment->status ?? 'N/A')) }}">{{ $statusLabels[$shipment->status] ?? ucfirst(str_replace('_', ' ', $shipment->status ?? 'N/A')) }}</span>
+                            <span class="inline-block whitespace-nowrap px-3 py-1 text-xs font-semibold rounded-full {{ $badgeColor }}"
+                                title="{{ $statusTitle }}">{{ $statusText ?? ($statusLabels[$shipment->status] ?? ucfirst(str_replace('_', ' ', $shipment->status ?? 'N/A'))) }}</span>
                             @php
                                 $lane = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
                             @endphp
@@ -918,8 +924,11 @@
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
-                    @php $statusColors = ['pending' => 'bg-yellow-100 text-yellow-800', 'in_progress' => 'bg-blue-100 text-blue-800', 'in_transit' => 'bg-purple-100 text-purple-800', 'completed' => 'bg-green-100 text-green-800', 'cancel' => 'bg-red-100 text-red-800']; @endphp
-                    <span class="px-3 py-1 text-xs font-black rounded-full {{ $statusColors[$quickViewShipment->status] ?? 'bg-gray-100 text-gray-700' }}">{{ $quickStatusLabels[$quickViewShipment->status] ?? ucfirst(str_replace('_', ' ', $quickViewShipment->status ?? 'N/A')) }}</span>
+                    @php
+                        $qvReExportDone = $quickViewShipment->isCompletedAsReExport();
+                        $statusColors = ['pending' => 'bg-yellow-100 text-yellow-800', 'in_progress' => 'bg-blue-100 text-blue-800', 'in_transit' => 'bg-purple-100 text-purple-800', 'completed' => 'bg-green-100 text-green-800', 'cancel' => 'bg-red-100 text-red-800'];
+                    @endphp
+                    <span class="px-3 py-1 text-xs font-black rounded-full {{ $qvReExportDone ? 'bg-amber-100 text-amber-800 border border-amber-300' : ($statusColors[$quickViewShipment->status] ?? 'bg-gray-100 text-gray-700') }}">{{ $qvReExportDone ? '↩️ Selesai (Re-Ekspor)' : ($quickStatusLabels[$quickViewShipment->status] ?? ucfirst(str_replace('_', ' ', $quickViewShipment->status ?? 'N/A'))) }}</span>
                     <span class="px-3 py-1 text-xs font-bold rounded-full bg-slate-100 text-slate-700">{{ strtoupper($quickViewShipment->shipment_type ?? 'N/A') }} · {{ strtoupper($quickViewShipment->container_mode ?? '-') }}</span>
                     @if($quickLatestRevision)
                         <span class="px-3 py-1 text-xs font-bold rounded-full {{ $quickLatestRevision->customer_visible ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500' }}">

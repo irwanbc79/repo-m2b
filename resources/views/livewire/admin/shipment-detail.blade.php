@@ -116,7 +116,11 @@
                             {{ $shipment->getCustomsRegimeShortLabel() }}
                         </span>
                     @endif
-                    @if($shipment->status === 're_export')
+                    @if($shipment->isCompletedAsReExport())
+                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-500 text-slate-950">
+                            ↩️ SELESAI (RE-EKSPOR)
+                        </span>
+                    @elseif($shipment->status === 're_export')
                         <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-rose-600 text-white">
                             ↩️ STATUS: RE-EKSPOR
                         </span>
@@ -145,6 +149,19 @@
                 @endif
             </div>
         </div>
+
+        {{-- BANNER KHUSUS PENYELESAIAN RE-EKSPOR --}}
+        @if($shipment->isCompletedAsReExport())
+        <div class="px-6 py-4 bg-amber-50 border-b border-amber-200 flex items-start gap-3">
+            <span class="text-xl shrink-0">↩️</span>
+            <div class="text-xs text-amber-900 leading-relaxed">
+                <p class="font-black uppercase tracking-wide text-amber-950">Pengiriman Selesai via Prosedur Re-Ekspor (Bukan SPPB Impor Bebas)</p>
+                <p class="mt-0.5">
+                    Barang pada berkas ini <strong>tidak dikeluarkan dari pelabuhan untuk beredar bebas di Indonesia</strong>, melainkan telah diselesaikan melalui prosedur <strong>Re-Ekspor kembali ke negara asal</strong>.
+                </p>
+            </div>
+        </div>
+        @endif
 
         {{-- VISUAL TRACKER --}}
         <div class="p-8 border-b border-gray-100 overflow-x-auto bg-slate-50">

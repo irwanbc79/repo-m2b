@@ -148,15 +148,18 @@
                                 {{-- 1. Status Utama --}}
                                 @php
                                     $st = strtolower($shipment->status);
+                                    $isReExportDone = $shipment->isCompletedAsReExport();
                                     $lane = $shipment->lane_status ?: $shipment->computeLaneStatusFromDocuments();
                                 @endphp
 
                                 <span class="px-3 py-1 rounded-full text-xs font-bold border whitespace-nowrap
-                                    @if($st == 'completed') bg-green-100 text-green-800 border-green-200
+                                    @if($isReExportDone) bg-amber-100 text-amber-800 border-amber-300
+                                    @elseif($st == 'completed') bg-green-100 text-green-800 border-green-200
+                                    @elseif($st == 're_export') bg-rose-100 text-rose-800 border-rose-200
                                     @elseif($st == 'pending') bg-yellow-100 text-yellow-800 border-yellow-200
-                                    @elseif($st == 'cancelled') bg-red-100 text-red-800 border-red-200
+                                    @elseif($st == 'cancelled' || $st == 'cancel') bg-red-100 text-red-800 border-red-200
                                     @else bg-blue-100 text-blue-800 border-blue-200 @endif">
-                                    {{ ucfirst(str_replace('_', ' ', $shipment->status)) }}
+                                    {{ $isReExportDone ? '↩️ Selesai (Re-Ekspor)' : $shipment->getEffectiveStatusLabel() }}
                                 </span>
 
                                 {{-- 2. Status Jalur (Tampil jika lane_status sudah valid di database) --}}

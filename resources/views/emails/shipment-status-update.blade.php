@@ -5,7 +5,10 @@
 @php
     $statusText = strtoupper($status);
     $statusLower = strtolower($status);
-    if (str_contains($statusLower, 'selesai') || str_contains($statusLower, 'complet') || str_contains($statusLower, 'deliver')) {
+    $isReExportMail = ($isReExportCase ?? false) || str_contains($statusLower, 're-ekspor') || str_contains($statusLower, 're-export');
+    if ($isReExportMail) {
+        $statusColor = '#B45309'; $statusBg = '#FFFBEB';
+    } elseif (str_contains($statusLower, 'selesai') || str_contains($statusLower, 'complet') || str_contains($statusLower, 'deliver')) {
         $statusColor = '#16A34A'; $statusBg = '#F0FDF4';
     } elseif (str_contains($statusLower, 'batal') || str_contains($statusLower, 'cancel')) {
         $statusColor = '#B91C1C'; $statusBg = '#FEF2F2';
@@ -18,7 +21,15 @@
     <p style="margin:0 0 4px;">{{ __('email.greeting', [], $lang ?? 'id') }}</p>
     <p style="margin:0 0 20px; font-size:17px; font-weight:800; color:#0F2C59;">{{ $customerName }}</p>
 
-    <p style="margin:0 0 22px; color:#4B5563;">{{ __('email.shipment_status_intro', [], $lang ?? 'id') }}</p>
+    @if($isReExportMail)
+        <p style="margin:0 0 18px; color:#4B5563;">
+            {{ ($lang ?? 'id') === 'en'
+                ? 'Please be informed of the latest status update regarding the Re-Export process for your shipment:'
+                : 'Berikut kami sampaikan pembaruan status penyelesaian prosedur Re-Ekspor untuk pengiriman Anda:' }}
+        </p>
+    @else
+        <p style="margin:0 0 22px; color:#4B5563;">{{ __('email.shipment_status_intro', [], $lang ?? 'id') }}</p>
+    @endif
 
     {{-- Dokumen referensi (AWB) --}}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#F8FAFC; border:1px solid #E5E9F0; border-radius:8px; margin-bottom:18px;">
@@ -47,6 +58,33 @@
             </td>
         </tr>
     </table>
+
+    @if($isReExportMail)
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#FFFBEB; border:1px solid #FDE68A; border-left:4px solid #D97706; border-radius:0 8px 8px 0; margin-bottom:18px;">
+        <tr>
+            <td style="padding:14px 16px; font-size:13px; color:#78350F; line-height:1.55;">
+                <div style="font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:0.5px; color:#92400E; margin-bottom:4px;">
+                    ↩️ {{ ($lang ?? 'id') === 'en' ? 'Re-Export Completion Notice' : 'Keterangan Penyelesaian Re-Ekspor' }}
+                </div>
+                @if(($lang ?? 'id') === 'en')
+                    This import shipment <strong>did not receive customs release approval (SPPB) for free circulation in Indonesia</strong>. The cargo has been processed and completed under the <strong>Re-Export</strong> procedure (returned to the country of origin / outside the Indonesian customs territory).
+                @else
+                    Pengiriman impor ini <strong>tidak mendapatkan persetujuan pengeluaran (SPPB) untuk beredar bebas di wilayah Indonesia</strong>, melainkan telah diselesaikan melalui prosedur <strong>Re-Ekspor</strong> (barang dikembalikan ke negara asal / luar daerah pabean).
+                @endif
+                @if(!empty($linkedReExportAwb) || !empty($customsRef))
+                    <div style="margin-top:8px; font-size:12px; color:#92400E;">
+                        @if(!empty($linkedReExportAwb))
+                            • {{ ($lang ?? 'id') === 'en' ? 'Re-Export Reference' : 'No. Berkas Re-Ekspor' }}: <strong>{{ $linkedReExportAwb }}</strong><br>
+                        @endif
+                        @if(!empty($customsRef))
+                            • {{ ($lang ?? 'id') === 'en' ? 'Customs Reference (SPBL/SKEP)' : 'Ref. Bea Cukai (SPBL/SKEP)' }}: <strong>{{ $customsRef }}</strong>
+                        @endif
+                    </div>
+                @endif
+            </td>
+        </tr>
+    </table>
+    @endif
 
     {{-- Rute --}}
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">

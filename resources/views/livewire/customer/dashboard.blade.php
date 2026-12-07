@@ -183,10 +183,12 @@
                         <span class="text-[11px] text-gray-400">{{ $shipment->service_type }} &bull; {{ $shipment->container_mode }}</span>
                     </div>
                     <span class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border shrink-0
-                        @if($shipment->status == 'completed') bg-green-50 text-green-700 border-green-200
+                        @if($shipment->isCompletedAsReExport()) bg-amber-100 text-amber-800 border-amber-300
+                        @elseif($shipment->status == 'completed') bg-green-50 text-green-700 border-green-200
+                        @elseif($shipment->status == 're_export') bg-rose-50 text-rose-700 border-rose-200
                         @elseif($shipment->status == 'pending') bg-yellow-50 text-yellow-700 border-yellow-200
                         @else bg-blue-50 text-blue-700 border-blue-200 @endif">
-                        {{ ucfirst(str_replace('_', ' ', $shipment->status)) }}
+                        {{ $shipment->isCompletedAsReExport() ? '↩️ Selesai (Re-Ekspor)' : $shipment->getEffectiveStatusLabel() }}
                     </span>
                 </div>
 
@@ -254,10 +256,12 @@
                         </td>
                         <td class="px-6 py-4">
                             <span class="px-2.5 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider border
-                                @if($shipment->status == 'completed') bg-green-100 text-green-700 border-green-200
+                                @if($shipment->isCompletedAsReExport()) bg-amber-100 text-amber-800 border-amber-300
+                                @elseif($shipment->status == 'completed') bg-green-100 text-green-700 border-green-200
+                                @elseif($shipment->status == 're_export') bg-rose-100 text-rose-700 border-rose-200
                                 @elseif($shipment->status == 'pending') bg-yellow-50 text-yellow-700 border-yellow-200
                                 @else bg-blue-50 text-blue-700 border-blue-200 @endif">
-                                {{ ucfirst(str_replace('_', ' ', $shipment->status)) }}
+                                {{ $shipment->isCompletedAsReExport() ? '↩️ Selesai (Re-Ekspor)' : $shipment->getEffectiveStatusLabel() }}
                             </span>
                         </td>
                         <td class="px-6 py-4 text-right">

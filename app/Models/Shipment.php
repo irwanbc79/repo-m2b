@@ -938,6 +938,62 @@ class Shipment extends Model
         return !empty($this->customs_regime) && $this->customs_regime !== self::REGIME_REGULAR;
     }
 
+    /**
+     * Apakah shipment ini merupakan kasus Re-Ekspor (baik dari status, rezim BC,
+     * maupun karena memiliki shipment lanjutan Re-Ekspor).
+     */
+    public function isReExportCase(): bool
+    {
+        if ($this->status === self::STATUS_RE_EXPORT) {
+            return true;
+        }
+
+        if (in_array($this->customs_regime, [self::REGIME_RE_EXPORT_REJECTION, self::REGIME_RE_EXPORT_TEMP], true)) {
+            return true;
+        }
+
+        if ($this->relationLoaded('childShipments')) {
+            return $this->childShipments->contains(fn ($child) => in_array(
+                $child->customs_regime,
+                [self::REGIME_RE_EXPORT_REJECTION, self::REGIME_RE_EXPORT_TEMP],
+                true
+            ));
+        }
+
+        return $this->childShipments()
+            ->whereIn('customs_regime', [self::REGIME_RE_EXPORT_REJECTION, self::REGIME_RE_EXPORT_TEMP])
+            ->exists();
+    }
+
+    /**
+     * Apakah shipment ditutup/selesai sebagai kasus Re-Ekspor (bukan SPPB impor bebas).
+     */
+    public function isCompletedAsReExport(): bool
+    {
+        return $this->status === self::STATUS_COMPLETED && $this->isReExportCase();
+    }
+
+    /**
+     * Label status efektif untuk tampilan tabel, detail, dan notifikasi.
+     */
+    public function getEffectiveStatusLabel(string $lang = 'id'): string
+    {
+        if ($this->isCompletedAsReExport()) {
+            return $lang === 'en' ? 'Completed (Re-Export)' : 'Selesai (Re-Ekspor)';
+        }
+
+        return match ($this->status) {
+            self::STATUS_PENDING    => 'Pending',
+            'document_collection'   => $lang === 'en' ? 'Document Collection' : 'Dokumen',
+            self::STATUS_IN_PROGRESS => 'In Progress',
+            'in_transit'            => 'In Transit',
+            self::STATUS_COMPLETED  => $lang === 'en' ? 'Completed' : 'Selesai',
+            self::STATUS_RE_EXPORT  => $lang === 'en' ? 'Re-Export' : 'Re-Ekspor',
+            self::STATUS_CANCELLED, 'cancelled' => $lang === 'en' ? 'Cancelled' : 'Batal',
+            default                 => ucfirst(str_replace('_', ' ', (string) ($this->status ?? 'N/A'))),
+        };
+    }
+
     public function isCustomsDeadlineOverdue(): bool
     {
         if (!$this->customs_deadline_at) {
