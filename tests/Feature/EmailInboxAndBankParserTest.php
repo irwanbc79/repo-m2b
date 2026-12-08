@@ -36,6 +36,17 @@ class EmailInboxAndBankParserTest extends TestCase
         $mandiriHtml = "?b???u: ?v?q?m?????äY??O??<div>Dear Valued Customer,</div>";
         $this->assertStringStartsWith('<div>Dear Valued Customer,</div>', EmailAttachmentController::cleanEmailBody($mandiriHtml));
 
+        // 1c. Simulasi residu PKCS7 yang sudah terkonversi Windows-1252/UTF-8 (éb½êÞu:Šv§qé¶mÈ...)
+        $mandiriWin1252 = "éb½êÞu:Šv§qé¶mÈ\"uœz+Þuúéšh=@f¢·¶§¹f§v*àrˆ\n"
+            . "cDM4Ó-,Í¦ÓMX°ÌIbÁ,àŠ=4ÐTN0D5QQ8Í4ÐTN0Óf7M4DÒDÄE\n"
+            . "Dear Valued Customer,\n"
+            . "We would like to inform you that your transaction is executed.\n"
+            . "éb½êÞu:Šv§qé¶mÈ\"uœz+Þuúéšh=@f¢·¶§¹f§v*àrˆ";
+        $cleanedWin = EmailAttachmentController::cleanEmailBody($mandiriWin1252);
+        $this->assertStringStartsWith('Dear Valued Customer,', $cleanedWin);
+        $this->assertStringContainsString('transaction is executed', $cleanedWin);
+        $this->assertStringNotContainsString('éb½êÞu', $cleanedWin);
+
         // 2. Simulasi body BCA yang mengandung baris "From:" / "To:" di tengah isi
         $bcaBody = "Beneficiary Information\n\nFrom: PT MORA MULTI BERKAH\nTo: PT MITRA\nAmount: IDR 15.000.000\nRemark: Biaya Handling";
         $cleanedBca = EmailAttachmentController::cleanEmailBody($bcaBody);

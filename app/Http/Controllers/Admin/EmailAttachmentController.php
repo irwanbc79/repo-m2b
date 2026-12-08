@@ -346,35 +346,63 @@ class EmailAttachmentController extends Controller
             }
         }
 
-        // Buang residu biner/garbled S/MIME (misal "?b???u: ?v?q?m?..." sebelum "Dear Valued Customer," atau tag HTML)
+        // Deteksi apakah prefix mengandung sampah biner/PKCS7 (baik '?' maupun Latin-1 hasil konversi UTF-8 seperti 'éb½êÞu...')
+        $isGarbled = static function (string $text): bool {
+            $len = mb_strlen($text, 'UTF-8');
+            if ($len === 0) {
+                return false;
+            }
+            if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $text)) {
+                return true;
+            }
+            $qCount = substr_count($text, '?');
+            if ($qCount >= 5 && ($qCount / $len) >= 0.05) {
+                return true;
+            }
+            // Hitung karakter non-ASCII (mis. é, ½, ê, Þ, ¶, §, ˆ dari PKCS7 ASN.1 yang terkonversi Windows-1252)
+            $nonAsciiCount = preg_match_all('/[^\x09\x0A\x0D\x20-\x7E]/u', $text);
+            return $nonAsciiCount >= 10 && ($nonAsciiCount / $len) >= 0.08;
+        };
+
+        // Jika ada header MIME/HTML/salam yang tertanam di dalam amplop PKCS7, lompat langsung ke sana
         if (preg_match('/(?:<!DOCTYPE\s+html|<html\b|<head\b|<body\b|<table\b|<div\b|<p\b)/i', $body, $htmlMatch, PREG_OFFSET_CAPTURE)) {
             $offset = (int) $htmlMatch[0][1];
-            if ($offset > 0) {
-                $prefix = substr($body, 0, $offset);
-                $qRatio = strlen($prefix) > 0 ? (substr_count($prefix, '?') / strlen($prefix)) : 0;
-                if ($qRatio >= 0.05 || substr_count($prefix, '?') >= 5 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $prefix)) {
-                    $body = trim(substr($body, $offset));
-                }
+            if ($offset > 0 && $isGarbled(substr($body, 0, $offset))) {
+                $body = trim(substr($body, $offset));
             }
-        } elseif (preg_match('/(Dear\s+Valued\s+Customer|Kepada\s+Yth|Yth\.|Beneficiary\s+Information|Date\s*\/\s*Time)/i', $body, $textMatch, PREG_OFFSET_CAPTURE)) {
+        } elseif (preg_match('/(MIME-Version:|Content-Type:\s*(?:text|multipart)\/|Dear\s+Valued\s+Customer|Kepada\s+Yth|Yth\.|Beneficiary\s+Information|Date\s*\/\s*Time)/i', $body, $textMatch, PREG_OFFSET_CAPTURE)) {
             $offset = (int) $textMatch[0][1];
-            if ($offset > 0) {
-                $prefix = substr($body, 0, $offset);
-                $qRatio = strlen($prefix) > 0 ? (substr_count($prefix, '?') / strlen($prefix)) : 0;
-                if ($qRatio >= 0.05 || substr_count($prefix, '?') >= 5 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $prefix)) {
-                    $body = trim(substr($body, $offset));
+            if ($offset > 0 && $isGarbled(substr($body, 0, $offset))) {
+                $body = trim(substr($body, $offset));
+                // Jika barusan melompat ke MIME-Version / Content-Type, jalankan ulang pembersih header & multipart
+                if (preg_match('/\A(?:MIME-Version|Content-Type):/i', $body)) {
+                    return self::cleanEmailBody($body);
                 }
             }
         }
 
-        // Bersihkan juga residu biner/PKCS7 di AKHIR teks (setelah signature S/MIME jika ikut terbawa)
-        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $body)) {
-            $body = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? $body;
+        // Buang trailer sertifikat/signature PKCS7 di akhir teks (baris dengan dominan karakter biner/non-ASCII)
+        $lines = preg_split("/\r?\n/", $body);
+        if (is_array($lines) && count($lines) >= 2) {
+            $cleanLines = [];
+            $hitTrailer = false;
+            foreach ($lines as $idx => $line) {
+                if ($idx > 0 && !$hitTrailer && strlen(trim($line)) > 30 && $isGarbled($line)) {
+                    $hitTrailer = true;
+                    break;
+                }
+                $cleanLines[] = $line;
+            }
+            if ($hitTrailer && count($cleanLines) >= 2) {
+                $body = implode("\n", $cleanLines);
+            }
         }
 
-        // Jika seluruh isi hanya berupa residu biner '?' (>35% karakter '?'), anggap kosong agar di-refetch dari IMAP
-        $len = strlen($body);
-        if ($len > 40 && (substr_count($body, '?') / $len) > 0.35) {
+        // Bersihkan karakter kontrol non-cetak yang tersisa
+        $body = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? $body;
+
+        // Jika seluruh isi hanya berupa residu biner (terlalu banyak '?' atau non-ASCII garbled), anggap kosong agar di-refetch dari IMAP
+        if (strlen($body) > 40 && $isGarbled($body) && !preg_match('/(Dear\s+Valued\s+Customer|Kepada\s+Yth|Beneficiary|Sender\s+Name)/i', $body)) {
             return '';
         }
 
