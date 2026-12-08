@@ -439,21 +439,23 @@ class EmailAttachmentController extends Controller
             }
         }
 
-        // Deteksi apakah prefix mengandung sampah biner/PKCS7 (baik '?' maupun Latin-1 hasil konversi UTF-8 seperti 'éb½êÞu...')
+        // Deteksi apakah teks mengandung sampah biner/PKCS7 (baik '?' maupun Latin-1 hasil konversi UTF-8 seperti 'éb½êÞu...')
+        // Abaikan karakter whitespace/preheader filler UTF-8 yang sah (NBSP, ZWNJ, ZWJ, CGJ, soft hyphen) agar email HTML modern tidak salah terpotong.
         $isGarbled = static function (string $text): bool {
-            $len = mb_strlen($text, 'UTF-8');
+            $cleaned = preg_replace('/[\x{00A0}\x{00AD}\x{034F}\x{200B}-\x{200F}\x{2028}-\x{202F}\x{FEFF}]/u', '', $text) ?? $text;
+            $len = mb_strlen($cleaned, 'UTF-8');
             if ($len === 0) {
                 return false;
             }
-            if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $text)) {
+            if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $cleaned)) {
                 return true;
             }
-            $qCount = substr_count($text, '?');
+            $qCount = substr_count($cleaned, '?');
             if ($qCount >= 5 && ($qCount / $len) >= 0.05) {
                 return true;
             }
             // Hitung karakter non-ASCII (mis. é, ½, ê, Þ, ¶, §, ˆ dari PKCS7 ASN.1 yang terkonversi Windows-1252)
-            $nonAsciiCount = preg_match_all('/[^\x09\x0A\x0D\x20-\x7E]/u', $text);
+            $nonAsciiCount = preg_match_all('/[^\x09\x0A\x0D\x20-\x7E]/u', $cleaned);
             return $nonAsciiCount >= 10 && ($nonAsciiCount / $len) >= 0.08;
         };
 
@@ -474,20 +476,33 @@ class EmailAttachmentController extends Controller
             }
         }
 
-        // Buang trailer sertifikat/signature PKCS7 di akhir teks (baris dengan dominan karakter biner/non-ASCII)
-        $lines = preg_split("/\r?\n/", $body);
-        if (is_array($lines) && count($lines) >= 2) {
-            $cleanLines = [];
-            $hitTrailer = false;
-            foreach ($lines as $idx => $line) {
-                if ($idx > 0 && !$hitTrailer && strlen(trim($line)) > 30 && $isGarbled($line)) {
-                    $hitTrailer = true;
-                    break;
+        // Buang trailer sertifikat/signature PKCS7 di akhir teks:
+        // Untuk HTML yang memiliki </html>, cukup buang residu garbled SETELAH </html> (jangan memotong di tengah tag HTML).
+        // Untuk plain text, potong mulai baris dengan dominan karakter biner/non-ASCII.
+        $isHtmlDoc = (bool) preg_match('/<(?:!DOCTYPE\s+html|html|head|body|table|div)\b/i', $body);
+        if ($isHtmlDoc) {
+            if (preg_match('/<\/html>/i', $body, $endHtmlMatch, PREG_OFFSET_CAPTURE)) {
+                $endPos = (int) $endHtmlMatch[0][1] + strlen($endHtmlMatch[0][0]);
+                $afterHtml = trim(substr($body, $endPos));
+                if ($afterHtml !== '' && $isGarbled($afterHtml)) {
+                    $body = substr($body, 0, $endPos);
                 }
-                $cleanLines[] = $line;
             }
-            if ($hitTrailer && count($cleanLines) >= 2) {
-                $body = implode("\n", $cleanLines);
+        } else {
+            $lines = preg_split("/\r?\n/", $body);
+            if (is_array($lines) && count($lines) >= 2) {
+                $cleanLines = [];
+                $hitTrailer = false;
+                foreach ($lines as $idx => $line) {
+                    if ($idx > 0 && !$hitTrailer && strlen(trim($line)) > 30 && $isGarbled($line)) {
+                        $hitTrailer = true;
+                        break;
+                    }
+                    $cleanLines[] = $line;
+                }
+                if ($hitTrailer && count($cleanLines) >= 2) {
+                    $body = implode("\n", $cleanLines);
+                }
             }
         }
 
@@ -495,7 +510,7 @@ class EmailAttachmentController extends Controller
         $body = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? $body;
 
         // Jika seluruh isi hanya berupa residu biner (terlalu banyak '?' atau non-ASCII garbled), anggap kosong agar di-refetch dari IMAP
-        if (strlen($body) > 40 && $isGarbled($body) && !preg_match('/(Dear\s+Valued\s+Customer|Kepada\s+Yth|Beneficiary|Sender\s+Name)/i', $body)) {
+        if (!$isHtmlDoc && strlen($body) > 40 && $isGarbled($body) && !preg_match('/(Dear\s+Valued\s+Customer|Kepada\s+Yth|Beneficiary|Sender\s+Name)/i', $body)) {
             return '';
         }
 

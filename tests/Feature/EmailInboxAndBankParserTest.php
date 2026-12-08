@@ -125,4 +125,18 @@ class EmailInboxAndBankParserTest extends TestCase
 
         $this->assertTrue((bool) DB::table('emails')->where('id', $firstId)->value('is_read'));
     }
+
+    public function test_html_email_with_unicode_preheader_filler_is_not_truncated(): void
+    {
+        $filler = str_repeat("\u{200C}\u{00A0}\u{034F}", 200);
+        $rawHtml = '<!DOCTYPE html><html><head><title>Hostinger</title></head><body>'
+            . '<div style="display:none !important;">Perpanjang sekarang' . $filler . '</div>'
+            . '<table><tr><td>Masa aktif domain m2b.co.id telah berakhir.</td></tr></table>'
+            . '</body></html>';
+
+        $cleaned = EmailAttachmentController::cleanEmailBody($rawHtml);
+
+        $this->assertStringContainsString('Masa aktif domain m2b.co.id telah berakhir.', $cleaned);
+        $this->assertStringContainsString('</html>', $cleaned);
+    }
 }
