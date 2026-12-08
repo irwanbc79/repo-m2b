@@ -191,40 +191,97 @@ class EmailAttachmentController extends Controller
 
     /**
      * Ekstrak body email secara menyeluruh dari objek pesan IMAP:
-     * HTML body -> Text body -> inline text/html atau text/plain attachment -> raw MIME fallback.
-     * Menangani email bank (BCA inline/multipart, Mandiri S/MIME pkcs7) serta charset non-UTF8.
+     * HTML body -> Text body -> inline/pkcs7 attachment -> raw MIME + S/MIME unwrap.
+     * Menangani email bank (BCA inline/multipart, Mandiri S/MIME pkcs7-mime) serta charset non-UTF8.
      */
     public static function extractMessageBody($message): string
     {
-        $rawBody = '';
+        $candidate = '';
 
         try {
-            $rawBody = (string) ($message->getHTMLBody() ?: $message->getTextBody() ?: '');
+            $html = (string) ($message->getHTMLBody() ?: '');
+            if (trim($html) !== '') {
+                $cleaned = self::cleanEmailBody($html);
+                if ($cleaned !== '') {
+                    return self::ensureUtf8($cleaned);
+                }
+            }
+
+            $text = (string) ($message->getTextBody() ?: '');
+            if (trim($text) !== '') {
+                $cleaned = self::cleanEmailBody($text);
+                if ($cleaned !== '') {
+                    return self::ensureUtf8($cleaned);
+                }
+            }
         } catch (\Throwable $e) {
-            $rawBody = '';
+            // lanjut ke fallback
         }
 
-        // Fallback 1: Beberapa email bank (seperti KlikBCA) mengirim isi sebagai part inline/attachment
-        if (trim($rawBody) === '') {
+        // Fallback 1: Part inline/attachment (mis. KlikBCA text/html inline atau Mandiri smime.p7m)
+        try {
+            foreach ($message->getAttachments() as $att) {
+                $mime = strtolower((string) $att->getMimeType());
+                $name = strtolower((string) $att->getName());
+
+                if (str_contains($name, 'smime.p7s')) {
+                    continue;
+                }
+
+                if (str_contains($mime, 'pkcs7-mime') || str_ends_with($name, '.p7m')) {
+                    $unwrapped = self::unwrapPkcs7((string) $att->getContent());
+                    if ($unwrapped !== null) {
+                        $cleaned = self::cleanEmailBody($unwrapped);
+                        if ($cleaned !== '') {
+                            return self::ensureUtf8($cleaned);
+                        }
+                    }
+                    continue;
+                }
+
+                if (str_contains($mime, 'text/html') || str_ends_with($name, '.html') || str_ends_with($name, '.htm')) {
+                    $cleaned = self::cleanEmailBody((string) $att->getContent());
+                    if ($cleaned !== '') {
+                        return self::ensureUtf8($cleaned);
+                    }
+                }
+
+                if ($candidate === '' && (str_contains($mime, 'text/plain') || str_ends_with($name, '.txt'))) {
+                    $cleaned = self::cleanEmailBody((string) $att->getContent());
+                    if ($cleaned !== '') {
+                        $candidate = $cleaned;
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            // ignore
+        }
+
+        if ($candidate !== '') {
+            return self::ensureUtf8($candidate);
+        }
+
+        // Fallback 2: Raw body + S/MIME PKCS7 unwrap (untuk application/pkcs7-mime penuh)
+        if (method_exists($message, 'getRawBody')) {
             try {
-                foreach ($message->getAttachments() as $att) {
-                    $mime = strtolower((string) $att->getMimeType());
-                    $name = strtolower((string) $att->getName());
-                    if (str_contains($name, 'smime.p7s') || str_contains($mime, 'pkcs7')) {
-                        continue;
-                    }
-                    if (str_contains($mime, 'text/html') || str_ends_with($name, '.html') || str_ends_with($name, '.htm')) {
-                        $content = (string) $att->getContent();
-                        if (trim($content) !== '') {
-                            $rawBody = $content;
-                            break;
+                $rawBody = (string) $message->getRawBody();
+                $rawHeader = method_exists($message, 'getHeader') ? (string) ($message->getHeader()?->raw ?? '') : '';
+
+                if (trim($rawBody) !== '') {
+                    $fullMime = $rawHeader !== '' ? (rtrim($rawHeader) . "\r\n\r\n" . $rawBody) : $rawBody;
+                    foreach ([$fullMime, $rawBody] as $input) {
+                        $unwrapped = self::unwrapPkcs7($input);
+                        if ($unwrapped !== null) {
+                            $cleaned = self::cleanEmailBody($unwrapped);
+                            if ($cleaned !== '') {
+                                return self::ensureUtf8($cleaned);
+                            }
                         }
                     }
-                    if ($rawBody === '' && (str_contains($mime, 'text/plain') || str_ends_with($name, '.txt'))) {
-                        $content = (string) $att->getContent();
-                        if (trim($content) !== '') {
-                            $rawBody = $content;
-                        }
+
+                    $cleaned = self::cleanEmailBody($rawBody);
+                    if ($cleaned !== '') {
+                        return self::ensureUtf8($cleaned);
                     }
                 }
             } catch (\Throwable $e) {
@@ -232,18 +289,54 @@ class EmailAttachmentController extends Controller
             }
         }
 
-        // Fallback 2: Raw body jika parser part kosong
-        if (trim($rawBody) === '' && method_exists($message, 'getRawBody')) {
+        return '';
+    }
+
+    /**
+     * Buka amplop S/MIME (application/pkcs7-mime / smime.p7m / DER SignedData)
+     * menggunakan OpenSSL tanpa memutus jika sertifikat pengirim self-signed.
+     */
+    public static function unwrapPkcs7(string $payload): ?string
+    {
+        if (!function_exists('openssl_pkcs7_verify') || trim($payload) === '') {
+            return null;
+        }
+
+        $candidates = [];
+        if (preg_match('/Content-Type:\s*application\/(?:x-)?pkcs7-mime/i', $payload)) {
+            $candidates[] = $payload;
+        } else {
+            // Bungkus payload base64 atau DER biner ke format S/MIME agar bisa dibaca openssl_pkcs7_verify
+            $isBase64 = (bool) preg_match('/^[A-Za-z0-9+\/\r\n=]+$/', trim($payload));
+            $b64 = $isBase64 ? trim($payload) : chunk_split(base64_encode($payload));
+            $candidates[] = "MIME-Version: 1.0\r\n"
+                . "Content-Type: application/pkcs7-mime; smime-type=signed-data; name=\"smime.p7m\"\r\n"
+                . "Content-Transfer-Encoding: base64\r\n\r\n"
+                . $b64;
+        }
+
+        foreach ($candidates as $smime) {
+            $inFile = tempnam(sys_get_temp_dir(), 'p7m_in_');
+            $outFile = tempnam(sys_get_temp_dir(), 'p7m_out_');
+            if (!$inFile || !$outFile) {
+                continue;
+            }
+
             try {
-                $rawBody = (string) $message->getRawBody();
-            } catch (\Throwable $e) {
-                $rawBody = '';
+                file_put_contents($inFile, $smime);
+                $flags = PKCS7_NOVERIFY | PKCS7_NOSIGS;
+                @openssl_pkcs7_verify($inFile, $flags, null, [], null, $outFile);
+                $content = @file_get_contents($outFile);
+                if (is_string($content) && trim($content) !== '') {
+                    return $content;
+                }
+            } finally {
+                @unlink($inFile);
+                @unlink($outFile);
             }
         }
 
-        $cleaned = self::cleanEmailBody($rawBody);
-
-        return self::ensureUtf8($cleaned);
+        return null;
     }
 
     /**
@@ -466,8 +559,20 @@ class EmailAttachmentController extends Controller
                         }
                     }
                     if ($targetFolder) {
-                        $res = $targetFolder->messages()->getMessageByUid($email->uid);
-                        $msg = ($res && is_object($res) && method_exists($res, 'first')) ? $res->first() : $res;
+                        $msg = null;
+                        try {
+                            $res = $targetFolder->messages()->getMessageByUid($email->uid);
+                            $msg = ($res && is_object($res) && method_exists($res, 'first')) ? $res->first() : $res;
+                        } catch (\Throwable $e) {
+                            $msg = null;
+                        }
+                        if (!$msg) {
+                            try {
+                                $msg = $targetFolder->messages()->whereUid($email->uid)->get()->first();
+                            } catch (\Throwable $e2) {
+                                $msg = null;
+                            }
+                        }
                         if ($msg) {
                             $refetched = self::extractMessageBody($msg);
                             if ($refetched !== '') {
