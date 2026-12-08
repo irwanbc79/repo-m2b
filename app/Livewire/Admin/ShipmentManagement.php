@@ -306,8 +306,8 @@ class ShipmentManagement extends Component
         return [
             'total' => (clone $activeQuery)->count(),
             'pending' => (clone $baseQuery)->where('status', 'pending')->count(),
-            'in_progress' => (clone $baseQuery)->where('status', 'in_progress')->count(),
-            'in_transit' => (clone $baseQuery)->where('status', 'in_transit')->count(),
+            'in_progress' => (clone $baseQuery)->whereIn('status', ['in_progress', 'document_collection', 'billing_issued', 'customs_released'])->count(),
+            'in_transit' => (clone $baseQuery)->whereIn('status', ['in_transit', 'on_board'])->count(),
             'completed' => (clone $baseQuery)->where('status', 'completed')->count(),
             'this_month' => Shipment::whereNotIn('status', ['cancel', 'cancelled'])->where('created_at', '>=', $startOfMonth)->count(),
             'total_weight' => (clone $activeQuery)->sum('weight'),
@@ -349,7 +349,17 @@ class ShipmentManagement extends Component
                 });
             })
             ->when($this->filterStatus, function($q) {
-                $q->where('status', $this->filterStatus);
+                if ($this->filterStatus === 'completed_re_export') {
+                    $q->where('status', Shipment::STATUS_COMPLETED)
+                      ->where(function ($sub) {
+                          $sub->whereIn('customs_regime', [Shipment::REGIME_RE_EXPORT_REJECTION, Shipment::REGIME_RE_EXPORT_TEMP])
+                              ->orWhereHas('childShipments', fn ($c) => $c->whereIn('customs_regime', [Shipment::REGIME_RE_EXPORT_REJECTION, Shipment::REGIME_RE_EXPORT_TEMP]));
+                      });
+                } elseif ($this->filterStatus === 'in_progress_all') {
+                    $q->whereIn('status', ['in_progress', 'document_collection', 'billing_issued', 'customs_released']);
+                } else {
+                    $q->where('status', $this->filterStatus);
+                }
             })
             ->when($this->filterCustomer, function($q) {
                 $q->where('customer_id', $this->filterCustomer);
@@ -467,8 +477,11 @@ class ShipmentManagement extends Component
             ->when($this->filterDateTo, function($q) {
                 $q->whereDate('created_at', '<=', $this->filterDateTo);
             })
-            ->orderByRaw("CASE WHEN status = 'completed' OR status = 'cancel' THEN 1 ELSE 0 END")
-            ->orderBy($this->sortField, $this->sortDirection);
+            ->orderByRaw("CASE WHEN status IN ('completed', 'cancel', 'cancelled') THEN 1 ELSE 0 END")
+            ->orderBy(
+                in_array($this->sortField, ['created_at', 'awb_number', 'estimated_arrival', 'status', 'service_type'], true) ? $this->sortField : 'created_at',
+                strtolower((string) $this->sortDirection) === 'asc' ? 'asc' : 'desc'
+            );
     }
 
     

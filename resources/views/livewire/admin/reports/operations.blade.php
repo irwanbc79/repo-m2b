@@ -27,10 +27,15 @@
                 <select wire:model.live="status" class="w-full border-gray-300 rounded-md text-sm">
                     <option value="">Semua</option>
                     <option value="pending">Pending</option>
+                    <option value="document_collection">Dokumen</option>
                     <option value="in_progress">In Progress</option>
-                    <option value="on_board">On Board</option>
+                    <option value="billing_issued">Billing Terbit</option>
                     <option value="customs_released">Customs Released</option>
+                    <option value="on_board">On Board</option>
+                    <option value="in_transit">In Transit</option>
                     <option value="completed">Completed</option>
+                    <option value="completed_re_export">Selesai (Re-Ekspor)</option>
+                    <option value="re_export">Re-Ekspor</option>
                     <option value="cancel">Cancelled</option>
                 </select>
             </div>
@@ -151,11 +156,14 @@
                             @else 🚛 @endif
                         </td>
                         <td class="py-2 text-center">
+                            @php $isReExportDone = $shipment->isCompletedAsReExport(); @endphp
                             <span class="px-2 py-1 rounded text-xs font-bold
-                                @if($shipment->status == 'completed') bg-green-100 text-green-700
-                                @elseif($shipment->status == 'cancel') bg-red-100 text-red-700
+                                @if($isReExportDone) bg-amber-100 text-amber-800 border border-amber-300
+                                @elseif($shipment->status == 'completed') bg-green-100 text-green-700
+                                @elseif($shipment->status == 're_export') bg-rose-100 text-rose-700
+                                @elseif(in_array($shipment->status, ['cancel', 'cancelled'])) bg-red-100 text-red-700
                                 @else bg-blue-100 text-blue-700 @endif">
-                                {{ strtoupper(str_replace('_', ' ', $shipment->status)) }}
+                                {{ $isReExportDone ? '↩️ Selesai (Re-Ekspor)' : strtoupper($shipment->getEffectiveStatusLabel('id')) }}
                             </span>
                         </td>
                     </tr>

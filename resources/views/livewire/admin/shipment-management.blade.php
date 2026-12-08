@@ -64,9 +64,9 @@
         </div>
 
         {{-- In Progress Card --}}
-        <div wire:click="$set('filterStatus', 'in_progress')" 
-             title="{{ number_format($stats['in_progress'] ?? 0) }} Shipment Dalam Proses (Klik untuk filter)"
-             class="cursor-pointer bg-blue-50 rounded-xl p-2.5 sm:p-4 shadow-xs sm:shadow-sm border border-blue-100 text-center hover:scale-[1.02] hover:shadow-md transition-all duration-200 {{ $filterStatus === 'in_progress' ? 'ring-2 ring-blue-400 border-transparent' : '' }}">
+        <div wire:click="$set('filterStatus', 'in_progress_all')" 
+             title="{{ number_format($stats['in_progress'] ?? 0) }} Shipment Dalam Proses (Dokumen, Billing, Released, In Progress)"
+             class="cursor-pointer bg-blue-50 rounded-xl p-2.5 sm:p-4 shadow-xs sm:shadow-sm border border-blue-100 text-center hover:scale-[1.02] hover:shadow-md transition-all duration-200 {{ in_array($filterStatus, ['in_progress', 'in_progress_all'], true) ? 'ring-2 ring-blue-400 border-transparent' : '' }}">
             <p class="text-xl sm:text-2xl font-black text-blue-600 tracking-tight">{{ \App\Support\NumberHelper::formatCompact($stats["in_progress"] ?? 0) }}</p>
             <p class="text-[11px] sm:text-xs font-semibold text-blue-700 mt-0.5">Proses</p>
         </div>
@@ -147,7 +147,20 @@
                     ][$datePreset] ?? (($filterDateFrom || $filterDateTo) ? (($filterDateFrom ?: '...') . ' s/d ' . ($filterDateTo ?: '...')) : null);
 
                     $filterAktif = collect([
-                        'filterStatus' => ['Status', ['pending' => 'Pending', 'in_progress' => 'In Progress', 'in_transit' => 'In Transit', 'completed' => 'Completed', 're_export' => 'Re-Ekspor', 'cancel' => 'Cancelled'][$filterStatus] ?? $filterStatus],
+                        'filterStatus' => ['Status', [
+                            'pending' => 'Pending',
+                            'document_collection' => 'Dokumen',
+                            'in_progress' => 'In Progress',
+                            'in_progress_all' => 'Semua Proses',
+                            'billing_issued' => 'Billing Terbit',
+                            'customs_released' => 'Customs Released (SPPB/NPE)',
+                            'on_board' => 'On Board',
+                            'in_transit' => 'In Transit',
+                            'completed' => 'Selesai',
+                            'completed_re_export' => 'Selesai (Re-Ekspor)',
+                            're_export' => 'Re-Ekspor',
+                            'cancel' => 'Cancelled',
+                        ][$filterStatus] ?? $filterStatus],
                         'filterShipmentType' => ['Moda', ['air' => 'Air', 'sea' => 'Sea', 'land' => 'Land'][$filterShipmentType] ?? $filterShipmentType],
                         'filterServiceType' => ['Layanan', ['import' => 'Import', 'export' => 'Export', 'domestic' => 'Domestic'][$filterServiceType] ?? $filterServiceType],
                         'filterLaneStatus' => ['Jalur', ['green' => 'Jalur Hijau', 'red' => 'Jalur Merah'][$filterLaneStatus] ?? $filterLaneStatus],
@@ -224,10 +237,16 @@
                     <select wire:model.live="filterStatus" class="px-4 py-2.5 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 text-sm">
                         <option value="">Semua Status</option>
                         <option value="pending">Pending</option>
+                        <option value="document_collection">Dokumen</option>
+                        <option value="in_progress_all">🔄 Semua Proses Aktif</option>
                         <option value="in_progress">In Progress</option>
+                        <option value="billing_issued">Billing Terbit</option>
+                        <option value="customs_released">Customs Released (SPPB/NPE)</option>
+                        <option value="on_board">On Board</option>
                         <option value="in_transit">In Transit</option>
-                        <option value="completed">Completed</option>
-                        <option value="re_export">↩️ Re-Ekspor</option>
+                        <option value="completed">Selesai</option>
+                        <option value="completed_re_export">↩️ Selesai (Re-Ekspor)</option>
+                        <option value="re_export">↩️ Re-Ekspor (Proses)</option>
                         <option value="cancel">Cancelled</option>
                     </select>
 
@@ -402,10 +421,14 @@
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Route</th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Cargo</th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">HS Code / Description</th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Est. Tiba / Berangkat</th>
+                        <th wire:click="sortBy('estimated_arrival')" class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase cursor-pointer hover:bg-gray-100">
+                            <div class="flex items-center gap-1">Est. Tiba / Berangkat @if($sortField === 'estimated_arrival')<svg class="w-4 h-4 {{ $sortDirection === 'asc' ? '' : 'rotate-180' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>@endif</div>
+                        </th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Docs</th>
                         <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Petugas</th>
-                        <th class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase">Status</th>
+                        <th wire:click="sortBy('status')" class="px-4 py-3 text-left text-xs font-semibold text-gray-600 uppercase cursor-pointer hover:bg-gray-100">
+                            <div class="flex items-center gap-1">Status @if($sortField === 'status')<svg class="w-4 h-4 {{ $sortDirection === 'asc' ? '' : 'rotate-180' }}" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7"/></svg>@endif</div>
+                        </th>
                         <th class="px-4 py-3 text-center text-xs font-semibold text-gray-600 uppercase">Aksi</th>
                     </tr>
                 </thead>
@@ -754,7 +777,7 @@
                         <td class="px-4 py-3">
                             @php
                                 $isReExportDone = $shipment->isCompletedAsReExport();
-                                $statusColors = ['pending' => 'bg-yellow-100 text-yellow-700', 'document_collection' => 'bg-indigo-100 text-indigo-700', 'in_progress' => 'bg-blue-100 text-blue-700', 'in_transit' => 'bg-purple-100 text-purple-700', 'completed' => 'bg-green-100 text-green-700', 're_export' => 'bg-rose-100 text-rose-700', 'cancel' => 'bg-red-100 text-red-700'];
+                                $statusColors = ['pending' => 'bg-yellow-100 text-yellow-700', 'document_collection' => 'bg-indigo-100 text-indigo-700', 'in_progress' => 'bg-blue-100 text-blue-700', 'billing_issued' => 'bg-sky-100 text-sky-700', 'customs_released' => 'bg-teal-100 text-teal-700', 'on_board' => 'bg-cyan-100 text-cyan-700', 'in_transit' => 'bg-purple-100 text-purple-700', 'completed' => 'bg-green-100 text-green-700', 're_export' => 'bg-rose-100 text-rose-700', 'cancel' => 'bg-red-100 text-red-700'];
                                 $badgeColor = $isReExportDone ? 'bg-amber-100 text-amber-800 border border-amber-300' : ($statusColors[$shipment->status] ?? 'bg-gray-100 text-gray-700');
                                 $statusText = $isReExportDone ? '↩️ Selesai (Re-Ekspor)' : null;
                                 $statusTitle = $isReExportDone
@@ -768,6 +791,9 @@
                                     'pending' => 'Pending',
                                     'document_collection' => 'Dokumen',
                                     'in_progress' => 'In Progress',
+                                    'billing_issued' => 'Billing Terbit',
+                                    'customs_released' => 'Released',
+                                    'on_board' => 'On Board',
                                     'in_transit' => 'In Transit',
                                     'completed' => 'Selesai',
                                     're_export' => '↩️ Re-Ekspor',

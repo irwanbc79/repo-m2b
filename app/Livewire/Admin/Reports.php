@@ -595,11 +595,19 @@ class Reports extends Component
     {
         [$startDt, $endDt] = $this->dateBounds();
 
-        $query = Shipment::with('customer')
+        $query = Shipment::with(['customer', 'childShipments:id,parent_shipment_id,customs_regime'])
             ->whereBetween('created_at', [$startDt, $endDt]);
 
         if (!empty($this->status)) {
-            $query->where('status', $this->status);
+            if ($this->status === 'completed_re_export') {
+                $query->where('status', Shipment::STATUS_COMPLETED)
+                      ->where(function ($sub) {
+                          $sub->whereIn('customs_regime', [Shipment::REGIME_RE_EXPORT_REJECTION, Shipment::REGIME_RE_EXPORT_TEMP])
+                              ->orWhereHas('childShipments', fn ($c) => $c->whereIn('customs_regime', [Shipment::REGIME_RE_EXPORT_REJECTION, Shipment::REGIME_RE_EXPORT_TEMP]));
+                      });
+            } else {
+                $query->where('status', $this->status);
+            }
         }
         if (!empty($this->customerId)) {
             $query->where('customer_id', $this->customerId);
