@@ -61,6 +61,8 @@ class EmailInbox extends Component
     public $selectMode = false;
     public $selectedEmailIds = [];
 
+    protected ?array $verifiedCustomerEmailsCache = null;
+
     public function mount()
     {
         $this->activeAccount = request()->query('mailbox', 'sales');
@@ -172,7 +174,19 @@ class EmailInbox extends Component
         $email = DB::table('emails')->where('id', $dbId)->first();
         if (!$email) return;
 
-        DB::table('emails')->where('id', $dbId)->update(['is_read' => true]);
+        if (!$email->is_read) {
+            DB::table('emails')->where('id', $dbId)->update(['is_read' => true]);
+            if (isset($this->unreadCounts[$email->mailbox]) && $this->unreadCounts[$email->mailbox] > 0) {
+                $this->unreadCounts[$email->mailbox]--;
+            }
+            foreach ($this->emails as &$row) {
+                if ((int) ($row['db_id'] ?? 0) === (int) $dbId) {
+                    $row['is_read'] = true;
+                    break;
+                }
+            }
+            unset($row);
+        }
 
         $attachments = DB::table('email_attachments')
             ->where('email_id', $email->id)
@@ -190,8 +204,6 @@ class EmailInbox extends Component
             'attachments' => $attachments,
             'sender_badge' => $this->getSenderBadgeType($email->from_email),
         ];
-        
-        $this->loadEmails();
         
         // Auto-select all attachments by default KECUALI file video (hemat storage pabean)
         $this->selectedAttachments = [];
@@ -533,6 +545,37 @@ class EmailInbox extends Component
             ->get();
     }
 
+    /**
+     * Preload seluruh email customer terverifikasi dalam 1x query agar badge pengirim
+     * di daftar 100 email tidak memicu 100x query EXISTS (anti N+1).
+     */
+    protected function getVerifiedCustomerEmailSet(): array
+    {
+        if ($this->verifiedCustomerEmailsCache !== null) {
+            return $this->verifiedCustomerEmailsCache;
+        }
+
+        $primaryEmails = DB::table('customers')
+            ->join('users', 'customers.user_id', '=', 'users.id')
+            ->whereNotNull('users.email')
+            ->pluck('users.email');
+
+        $pivotEmails = DB::table('customer_user')
+            ->join('users', 'customer_user.user_id', '=', 'users.id')
+            ->whereNotNull('users.email')
+            ->pluck('users.email');
+
+        $set = [];
+        foreach ($primaryEmails->merge($pivotEmails) as $mail) {
+            $norm = strtolower(trim((string) $mail));
+            if ($norm !== '') {
+                $set[$norm] = true;
+            }
+        }
+
+        return $this->verifiedCustomerEmailsCache = $set;
+    }
+
     public function getSenderBadgeType(?string $fromEmail): array
     {
         if (empty($fromEmail)) {
@@ -551,14 +594,8 @@ class EmailInbox extends Component
             ];
         }
 
-        // 2. Verified Customer in DB
-        $isCustomer = Customer::whereHas('user', function ($q) use ($email) {
-            $q->where('email', $email);
-        })->orWhereHas('users', function ($q) use ($email) {
-            $q->where('email', $email);
-        })->exists();
-
-        if ($isCustomer) {
+        // 2. Verified Customer in DB (O(1) lookup)
+        if (isset($this->getVerifiedCustomerEmailSet()[$email])) {
             return [
                 'type' => 'customer',
                 'label' => 'Verified Customer',

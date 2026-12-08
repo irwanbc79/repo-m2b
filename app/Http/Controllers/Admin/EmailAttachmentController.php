@@ -190,8 +190,90 @@ class EmailAttachmentController extends Controller
     }
 
     /**
-     * Bersihkan header teknis MIME/RFC 822 (Delivered-To, DKIM, Message-ID, dll)
-     * dan decode payload quoted-printable/base64 bila ada.
+     * Ekstrak body email secara menyeluruh dari objek pesan IMAP:
+     * HTML body -> Text body -> inline text/html atau text/plain attachment -> raw MIME fallback.
+     * Menangani email bank (BCA inline/multipart, Mandiri S/MIME pkcs7) serta charset non-UTF8.
+     */
+    public static function extractMessageBody($message): string
+    {
+        $rawBody = '';
+
+        try {
+            $rawBody = (string) ($message->getHTMLBody() ?: $message->getTextBody() ?: '');
+        } catch (\Throwable $e) {
+            $rawBody = '';
+        }
+
+        // Fallback 1: Beberapa email bank (seperti KlikBCA) mengirim isi sebagai part inline/attachment
+        if (trim($rawBody) === '') {
+            try {
+                foreach ($message->getAttachments() as $att) {
+                    $mime = strtolower((string) $att->getMimeType());
+                    $name = strtolower((string) $att->getName());
+                    if (str_contains($name, 'smime.p7s') || str_contains($mime, 'pkcs7')) {
+                        continue;
+                    }
+                    if (str_contains($mime, 'text/html') || str_ends_with($name, '.html') || str_ends_with($name, '.htm')) {
+                        $content = (string) $att->getContent();
+                        if (trim($content) !== '') {
+                            $rawBody = $content;
+                            break;
+                        }
+                    }
+                    if ($rawBody === '' && (str_contains($mime, 'text/plain') || str_ends_with($name, '.txt'))) {
+                        $content = (string) $att->getContent();
+                        if (trim($content) !== '') {
+                            $rawBody = $content;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                // ignore
+            }
+        }
+
+        // Fallback 2: Raw body jika parser part kosong
+        if (trim($rawBody) === '' && method_exists($message, 'getRawBody')) {
+            try {
+                $rawBody = (string) $message->getRawBody();
+            } catch (\Throwable $e) {
+                $rawBody = '';
+            }
+        }
+
+        $cleaned = self::cleanEmailBody($rawBody);
+
+        return self::ensureUtf8($cleaned);
+    }
+
+    /**
+     * Konversi string ke UTF-8 secara aman tanpa merusak karakter Windows-1252 / ISO-8859-1.
+     */
+    public static function ensureUtf8(string $text): string
+    {
+        if ($text === '') {
+            return '';
+        }
+
+        if (mb_check_encoding($text, 'UTF-8')) {
+            return $text;
+        }
+
+        $detected = @mb_detect_encoding($text, ['UTF-8', 'Windows-1252', 'ISO-8859-1', 'ASCII'], true);
+        if ($detected && $detected !== 'UTF-8') {
+            $converted = @mb_convert_encoding($text, 'UTF-8', $detected);
+            if ($converted !== false) {
+                return $converted;
+            }
+        }
+
+        return mb_convert_encoding($text, 'UTF-8', 'UTF-8');
+    }
+
+    /**
+     * Bersihkan header teknis MIME/RFC 822 (Delivered-To, DKIM, Message-ID, dll),
+     * buang residu biner S/MIME (misal dari Bank Mandiri), dan decode payload
+     * quoted-printable/base64 bila ada.
      */
     public static function cleanEmailBody(?string $rawBody): string
     {
@@ -200,12 +282,13 @@ class EmailAttachmentController extends Controller
         }
 
         $body = trim($rawBody);
-        if ($body === '') {
+        if ($body === '' || $body === '(Email Kosong)') {
             return '';
         }
 
-        // Loop untuk menangani multiple header blocks (misal Received/DKIM/MIME beruntun)
-        while (preg_match('/^(Delivered-To|DKIM-Signature|Received|Return-Path|From|To|Subject|Message-ID|MIME-Version|Content-Type|Content-Transfer-Encoding|X-Mailer|X-Priority):/im', $body)) {
+        // Loop hanya jika AWAL string (\A) berupa blok header RFC 822 — jangan pernah
+        // memotong baris "From:" / "To:" yang berada di tengah isi email (mis. email BCA).
+        while (preg_match('/\A(?:Delivered-To|DKIM-Signature|Received|Return-Path|From|To|Subject|Message-ID|MIME-Version|Content-Type|Content-Transfer-Encoding|X-Mailer|X-Priority):/i', $body)) {
             $parts = preg_split("/\r?\n\r?\n/", $body, 2);
             if (count($parts) < 2) {
                 break;
@@ -227,33 +310,66 @@ class EmailAttachmentController extends Controller
             $body = trim($candidateBody);
         }
 
-        // Jika masih ada boundary multipart MIME yang belum terpecah, ambil isi part-nya
+        // Jika masih ada boundary multipart MIME yang belum terpecah, ambil isi part-nya (utamakan text/html)
         if (preg_match('/^--([a-zA-Z0-9\'\(\)\+_\,\-\.\/\:\=\?]{4,70})\s*$/m', $body, $bMatches)) {
             $boundary = preg_quote($bMatches[1], '/');
             $sections = @preg_split('/--' . $boundary . '(--)?/', $body);
             if (is_array($sections)) {
+                $plainFallback = null;
                 foreach ($sections as $sec) {
                     $sec = trim($sec);
                     if (empty($sec)) continue;
-                    // Jika part memiliki header sendiri (Content-Type: text/html atau text/plain)
-                    if (preg_match('/Content-Type:\s*text\/(html|plain)/i', $sec)) {
+                    if (preg_match('/Content-Type:\s*text\/(html|plain)/i', $sec, $typeMatch)) {
                         $subParts = preg_split("/\r?\n\r?\n/", $sec, 2);
                         if (isset($subParts[1])) {
                             $partBody = $subParts[1];
                             if (preg_match('/Content-Transfer-Encoding:\s*quoted-printable/i', $subParts[0])) {
                                 $partBody = quoted_printable_decode($partBody);
                             } elseif (preg_match('/Content-Transfer-Encoding:\s*base64/i', $subParts[0])) {
-                                $decoded = base64_decode($partBody, true);
+                                $decoded = base64_decode(preg_replace('/\s+/', '', $partBody), true);
                                 if ($decoded !== false) $partBody = $decoded;
                             }
-                            return trim($partBody);
+                            if (strtolower($typeMatch[1]) === 'html') {
+                                $body = trim($partBody);
+                                $plainFallback = null;
+                                break;
+                            }
+                            if ($plainFallback === null) {
+                                $plainFallback = trim($partBody);
+                            }
                         }
                     }
+                }
+                if ($plainFallback !== null) {
+                    $body = $plainFallback;
                 }
             }
         }
 
-        return $body;
+        // Buang residu biner/garbled S/MIME (misal "?b???u: ?v?q?m?..." sebelum "Dear Valued Customer," atau tag HTML)
+        if (preg_match('/<!DOCTYPE\s+html|<html\b|<body\b|<table\b/i', $body, $htmlMatch, PREG_OFFSET_CAPTURE)) {
+            $offset = (int) $htmlMatch[0][1];
+            if ($offset > 0) {
+                $prefix = substr($body, 0, $offset);
+                if (substr_count($prefix, '?') >= 5 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $prefix)) {
+                    $body = trim(substr($body, $offset));
+                }
+            }
+        } elseif (preg_match('/(?:^|\r?\n)(Dear\s+Valued\s+Customer|Kepada\s+Yth|Yth\.|Beneficiary\s+Information|Date\s*\/\s*Time)/i', $body, $textMatch, PREG_OFFSET_CAPTURE)) {
+            $offset = (int) $textMatch[0][1];
+            if ($offset > 0) {
+                $prefix = substr($body, 0, $offset);
+                $qRatio = strlen($prefix) > 0 ? (substr_count($prefix, '?') / strlen($prefix)) : 0;
+                if ($qRatio >= 0.08 || substr_count($prefix, '?') >= 8 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $prefix)) {
+                    $body = trim(substr($body, $offset));
+                }
+            }
+        }
+
+        // Bersihkan karakter kontrol non-cetak yang tersisa
+        $body = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? $body;
+
+        return trim($body);
     }
 
     /**
@@ -295,6 +411,38 @@ class EmailAttachmentController extends Controller
                 . 'Klik <b>Sync Now</b> lalu buka kembali email ini.</p></div>';
         } else {
             $cleanedBody = self::cleanEmailBody((string) $email->body);
+
+            // Jika di database masih tersimpan "(Email Kosong)" (mis. email BCA lama),
+            // coba ambil ulang langsung dari server IMAP dan simpan hasilnya.
+            if ($cleanedBody === '') {
+                try {
+                    $client = Client::account($email->mailbox);
+                    if (!$client->isConnected()) {
+                        $client->connect();
+                    }
+                    $targetFolder = null;
+                    foreach ($client->getFolders() as $folder) {
+                        $name = strtolower($folder->name);
+                        if ($name === 'inbox' || str_contains($name, 'fokus') || str_contains($name, 'focused')) {
+                            $targetFolder = $folder;
+                            break;
+                        }
+                    }
+                    if ($targetFolder) {
+                        $res = $targetFolder->messages()->getMessageByUid($email->uid);
+                        $msg = ($res && is_object($res) && method_exists($res, 'first')) ? $res->first() : $res;
+                        if ($msg) {
+                            $refetched = self::extractMessageBody($msg);
+                            if ($refetched !== '') {
+                                $cleanedBody = $refetched;
+                                DB::table('emails')->where('id', $email->id)->update(['body' => $cleanedBody]);
+                            }
+                        }
+                    }
+                } catch (\Throwable $e) {
+                    Log::warning("Auto-refetch body IMAP gagal [{$email->mailbox} - UID {$email->uid}]: " . $e->getMessage());
+                }
+            }
 
             if ($cleanedBody === '') {
                 $html = '<p style="font-family:system-ui,sans-serif;color:#9ca3af;padding:1.5rem">'

@@ -1,0 +1,110 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Controllers\Admin\EmailAttachmentController;
+use App\Livewire\Admin\EmailInbox;
+use App\Models\Customer;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class EmailInboxAndBankParserTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_clean_email_body_strips_mandiri_smime_garbage_and_preserves_bca_body(): void
+    {
+        // 1. Simulasi residu biner S/MIME Mandiri sebelum "Dear Valued Customer,"
+        $mandiriRaw = "?b???u: ?v?q?m?\"u ?z+?u??h8?f?????v*?r??? +???m?權???u?}w????? y???jy jwb?#ó?6?\n"
+            . "TN0K7M4D ? ??E ?DDD=D?,?? =4? ?L#?53? M4D%CL?? $?D? ?N4M4?3? 0?\n"
+            . "Dear Valued Customer,\n\n"
+            . "We would like to inform you that your transaction for In-House Transfer to Third Party - Mandiri Cash Management is successfully executed.\n"
+            . "Sender Name : MORA MULTI BERKAH";
+
+        $cleanedMandiri = EmailAttachmentController::cleanEmailBody($mandiriRaw);
+        $this->assertStringStartsWith('Dear Valued Customer,', $cleanedMandiri);
+        $this->assertStringContainsString('MORA MULTI BERKAH', $cleanedMandiri);
+        $this->assertStringNotContainsString('?b???u', $cleanedMandiri);
+
+        // 2. Simulasi body BCA yang mengandung baris "From:" / "To:" di tengah isi
+        $bcaBody = "Beneficiary Information\n\nFrom: PT MORA MULTI BERKAH\nTo: PT MITRA\nAmount: IDR 15.000.000\nRemark: Biaya Handling";
+        $cleanedBca = EmailAttachmentController::cleanEmailBody($bcaBody);
+        $this->assertStringContainsString('Beneficiary Information', $cleanedBca);
+        $this->assertStringContainsString('From: PT MORA MULTI BERKAH', $cleanedBca);
+        $this->assertStringContainsString('IDR 15.000.000', $cleanedBca);
+    }
+
+    public function test_show_body_renders_cleaned_mandiri_email_without_garbage(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'roles' => ['admin'], 'is_active' => true]);
+
+        $emailId = DB::table('emails')->insertGetId([
+            'mailbox' => 'finance',
+            'uid' => 9001,
+            'message_id' => '<mandiri-9001@bankmandiri.co.id>',
+            'subject' => 'In-House Transfer to Third Party',
+            'from_email' => 'mcm@bankmandiri.co.id',
+            'from_name' => 'mcm@bankmandiri.co.id',
+            'body' => "?b???u: ?v?q?m?\"u ?z+?u??h8?f?????v*?r???\nDear Valued Customer,\nTransaction executed.",
+            'is_read' => false,
+            'email_date' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($admin)
+            ->get(route('admin.inbox.body', $emailId))
+            ->assertOk()
+            ->assertSee('Dear Valued Customer,')
+            ->assertSee('Transaction executed.')
+            ->assertDontSee('?b???u');
+    }
+
+    public function test_email_inbox_loads_list_without_n_plus_one_customer_queries(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin', 'roles' => ['admin'], 'is_active' => true]);
+        $custUser = User::factory()->create(['role' => 'customer', 'email' => 'klien@example.com']);
+        Customer::create([
+            'user_id' => $custUser->id,
+            'customer_code' => 'CUST-EM-01',
+            'company_name' => 'PT Klien Email',
+        ]);
+
+        for ($i = 1; $i <= 30; $i++) {
+            DB::table('emails')->insert([
+                'mailbox' => 'finance',
+                'uid' => $i,
+                'message_id' => "<msg-{$i}@example.com>",
+                'subject' => "Notifikasi Bank #{$i}",
+                'from_email' => $i % 2 === 0 ? 'klien@example.com' : "bank{$i}@bank.co.id",
+                'from_name' => 'Pengirim',
+                'body' => 'Isi email',
+                'is_read' => false,
+                'email_date' => now()->subMinutes($i),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        }
+
+        $component = Livewire::actingAs($admin)
+            ->test(EmailInbox::class);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $component->call('switchAccount', 'finance');
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        // 30 email tidak boleh memicu 30+ query EXISTS ke tabel customers
+        $this->assertLessThan(15, count($queries), 'Seharusnya tidak ada N+1 query di EmailInbox::loadEmails()');
+
+        $firstId = $component->get('emails')[0]['db_id'];
+        $component->call('selectEmail', $firstId)
+            ->assertSet('selectedEmail.db_id', $firstId);
+
+        $this->assertTrue((bool) DB::table('emails')->where('id', $firstId)->value('is_read'));
+    }
+}

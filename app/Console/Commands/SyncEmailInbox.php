@@ -120,16 +120,12 @@ class SyncEmailInbox extends Command
                     $dateObj = $message->getDate();
                     $date = $dateObj instanceof Carbon ? $dateObj : Carbon::parse($dateObj->first());
                     
-                    // Body: Utamakan HTML, bersihkan sedikit
-                    $rawBody = $message->getHTMLBody() ?: $message->getTextBody() ?: "(Email Kosong)";
-                    
-                    // Bersihkan header MIME / DKIM jika terbawa dalam raw text
-                    $cleanedBody = \App\Http\Controllers\Admin\EmailAttachmentController::cleanEmailBody($rawBody);
+                    // Body: ekstrak lengkap (HTML -> Text -> Inline Part -> Raw MIME) + bersihkan S/MIME & charset
+                    $cleanedBody = \App\Http\Controllers\Admin\EmailAttachmentController::extractMessageBody($message);
+                    $body = $cleanedBody !== '' ? $cleanedBody : "(Email Kosong)";
 
-                    // Sanitize UTF-8 untuk menghindari error "Incorrect string value"
-                    $body = mb_convert_encoding($cleanedBody, 'UTF-8', 'UTF-8');
-                    $subject = mb_convert_encoding($subject, 'UTF-8', 'UTF-8');
-                    $fromName = mb_convert_encoding($fromName, 'UTF-8', 'UTF-8');
+                    $subject = \App\Http\Controllers\Admin\EmailAttachmentController::ensureUtf8($subject);
+                    $fromName = \App\Http\Controllers\Admin\EmailAttachmentController::ensureUtf8($fromName);
 
                     $emailId = DB::table('emails')->insertGetId([
                         'mailbox'    => $mailbox,
