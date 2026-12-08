@@ -29,6 +29,13 @@ class EmailInboxAndBankParserTest extends TestCase
         $this->assertStringContainsString('MORA MULTI BERKAH', $cleanedMandiri);
         $this->assertStringNotContainsString('?b???u', $cleanedMandiri);
 
+        // 1b. Simulasi residu biner PKCS7 tanpa newline sebelum "Dear Valued Customer," atau "<p>Dear"
+        $mandiriInline = "?b???u: ?v?q?m?????äY??O??Dear Valued Customer,\nTransaction OK";
+        $this->assertStringStartsWith('Dear Valued Customer,', EmailAttachmentController::cleanEmailBody($mandiriInline));
+
+        $mandiriHtml = "?b???u: ?v?q?m?????äY??O??<div>Dear Valued Customer,</div>";
+        $this->assertStringStartsWith('<div>Dear Valued Customer,</div>', EmailAttachmentController::cleanEmailBody($mandiriHtml));
+
         // 2. Simulasi body BCA yang mengandung baris "From:" / "To:" di tengah isi
         $bcaBody = "Beneficiary Information\n\nFrom: PT MORA MULTI BERKAH\nTo: PT MITRA\nAmount: IDR 15.000.000\nRemark: Biaya Handling";
         $cleanedBca = EmailAttachmentController::cleanEmailBody($bcaBody);

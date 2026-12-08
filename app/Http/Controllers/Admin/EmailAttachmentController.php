@@ -347,27 +347,36 @@ class EmailAttachmentController extends Controller
         }
 
         // Buang residu biner/garbled S/MIME (misal "?b???u: ?v?q?m?..." sebelum "Dear Valued Customer," atau tag HTML)
-        if (preg_match('/<!DOCTYPE\s+html|<html\b|<body\b|<table\b/i', $body, $htmlMatch, PREG_OFFSET_CAPTURE)) {
+        if (preg_match('/(?:<!DOCTYPE\s+html|<html\b|<head\b|<body\b|<table\b|<div\b|<p\b)/i', $body, $htmlMatch, PREG_OFFSET_CAPTURE)) {
             $offset = (int) $htmlMatch[0][1];
             if ($offset > 0) {
                 $prefix = substr($body, 0, $offset);
-                if (substr_count($prefix, '?') >= 5 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $prefix)) {
+                $qRatio = strlen($prefix) > 0 ? (substr_count($prefix, '?') / strlen($prefix)) : 0;
+                if ($qRatio >= 0.05 || substr_count($prefix, '?') >= 5 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\xEF\xBF\xBD]/', $prefix)) {
                     $body = trim(substr($body, $offset));
                 }
             }
-        } elseif (preg_match('/(?:^|\r?\n)(Dear\s+Valued\s+Customer|Kepada\s+Yth|Yth\.|Beneficiary\s+Information|Date\s*\/\s*Time)/i', $body, $textMatch, PREG_OFFSET_CAPTURE)) {
+        } elseif (preg_match('/(Dear\s+Valued\s+Customer|Kepada\s+Yth|Yth\.|Beneficiary\s+Information|Date\s*\/\s*Time)/i', $body, $textMatch, PREG_OFFSET_CAPTURE)) {
             $offset = (int) $textMatch[0][1];
             if ($offset > 0) {
                 $prefix = substr($body, 0, $offset);
                 $qRatio = strlen($prefix) > 0 ? (substr_count($prefix, '?') / strlen($prefix)) : 0;
-                if ($qRatio >= 0.08 || substr_count($prefix, '?') >= 8 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $prefix)) {
+                if ($qRatio >= 0.05 || substr_count($prefix, '?') >= 5 || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $prefix)) {
                     $body = trim(substr($body, $offset));
                 }
             }
         }
 
-        // Bersihkan karakter kontrol non-cetak yang tersisa
-        $body = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? $body;
+        // Bersihkan juga residu biner/PKCS7 di AKHIR teks (setelah signature S/MIME jika ikut terbawa)
+        if (preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F]/', $body)) {
+            $body = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? $body;
+        }
+
+        // Jika seluruh isi hanya berupa residu biner '?' (>35% karakter '?'), anggap kosong agar di-refetch dari IMAP
+        $len = strlen($body);
+        if ($len > 40 && (substr_count($body, '?') / $len) > 0.35) {
+            return '';
+        }
 
         return trim($body);
     }
