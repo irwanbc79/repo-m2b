@@ -207,7 +207,10 @@
                                 <div class="w-5 h-5 rounded bg-emerald-500 flex items-center justify-center text-[10px] font-extrabold text-slate-950 shrink-0">EX</div>
                                 <span class="text-xs font-bold text-white truncate">EximPedia.pro</span>
                             </div>
-                            <span class="text-[9px] text-emerald-300 bg-emerald-400/15 px-1.5 py-0.5 rounded border border-emerald-400/30 font-bold uppercase tracking-wider shrink-0">REKOMENDASI</span>
+                            <span class="inline-flex items-center gap-1 text-[9px] text-slate-950 bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-400 px-2 py-0.5 rounded-full border border-yellow-200 font-extrabold uppercase tracking-wider shrink-0 shadow-[0_0_14px_rgba(251,191,36,0.9)] animate-pulse">
+                                <span class="w-1.5 h-1.5 rounded-full bg-amber-900 animate-ping"></span>
+                                REKOMENDASI
+                            </span>
                         </div>
                         <span class="self-start text-[9px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/20 font-semibold uppercase tracking-wider">BTKI &amp; LARTAS</span>
                     </div>
