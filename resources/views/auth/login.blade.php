@@ -198,8 +198,32 @@
                     <p class="text-[10px] text-slate-400 mt-1">Solusi teknologi pendukung akselerasi bisnis Anda.</p>
                 </div>
 
-                <!-- Partner 1: Hostinger -->
-                <div class="bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2 hover:border-violet-500/40 transition duration-300">
+                <!-- Partner 1: EximPedia.pro (Posisi teratas — paling relevan untuk audiens ekspor-impor) -->
+                <a href="https://eximpedia.pro/?utm_source=portal_m2b&utm_medium=login_sidebar&utm_campaign=partner_ecosystem" target="_blank" rel="noopener noreferrer"
+                   class="group block bg-gradient-to-br from-emerald-500/10 to-white/5 border border-emerald-400/25 rounded-xl p-3.5 space-y-2 hover:border-emerald-400/60 hover:bg-emerald-500/15 transition duration-300">
+                    <div class="flex flex-col gap-1.5">
+                        <div class="flex items-center justify-between gap-1.5">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                                <div class="w-5 h-5 rounded bg-emerald-500 flex items-center justify-center text-[10px] font-extrabold text-slate-950 shrink-0">EX</div>
+                                <span class="text-xs font-bold text-white truncate">EximPedia.pro</span>
+                            </div>
+                            <span class="text-[9px] text-emerald-300 bg-emerald-400/15 px-1.5 py-0.5 rounded border border-emerald-400/30 font-bold uppercase tracking-wider shrink-0">REKOMENDASI</span>
+                        </div>
+                        <span class="self-start text-[9px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/20 font-semibold uppercase tracking-wider">BTKI &amp; LARTAS</span>
+                    </div>
+                    <p class="text-[10px] text-slate-300 leading-relaxed font-light">
+                        Cek HS Code BTKI, tarif bea masuk, &amp; aturan LARTAS secara cepat sebelum barang dikirim — hindari salah klasifikasi.
+                    </p>
+                    <div class="pt-0.5">
+                        <span class="inline-flex items-center text-[10px] font-bold text-emerald-400 group-hover:text-emerald-300 transition gap-1">
+                            Cek HS &amp; Lartas &rarr;
+                        </span>
+                    </div>
+                </a>
+
+                <!-- Partner 2: Hostinger -->
+                <a href="https://www.hostinger.com/id?REFERRALCODE=7YYIRWANB72L" target="_blank" rel="noopener noreferrer"
+                   class="group block bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2 hover:border-violet-500/40 transition duration-300">
                     <div class="flex flex-col gap-1.5">
                         <div class="flex items-center gap-1.5">
                             <div class="w-5 h-5 rounded bg-violet-600 flex items-center justify-center text-[10px] font-bold text-white shrink-0">H</div>
@@ -211,35 +235,15 @@
                         Hosting website super cepat &amp; terjangkau. Bikin website toko online tanpa pusing!
                     </p>
                     <div class="pt-0.5">
-                        <a href="https://www.hostinger.com/id?REFERRALCODE=7YYIRWANB72L" target="_blank" rel="noopener noreferrer"
-                           class="inline-flex items-center text-[10px] font-bold text-violet-400 hover:text-violet-300 transition gap-1">
+                        <span class="inline-flex items-center text-[10px] font-bold text-violet-400 group-hover:text-violet-300 transition gap-1">
                             Klaim Diskon &rarr;
-                        </a>
+                        </span>
                     </div>
-                </div>
-
-                <!-- Partner 2: Emailkerja.id -->
-                <div class="bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2 hover:border-emerald-500/40 transition duration-300">
-                    <div class="flex flex-col gap-1.5">
-                        <div class="flex items-center gap-1.5">
-                            <div class="w-5 h-5 rounded bg-emerald-600 flex items-center justify-center text-[10px] font-bold text-white shrink-0">E</div>
-                            <span class="text-xs font-bold text-white truncate">Emailkerja.id</span>
-                        </div>
-                        <span class="self-start text-[9px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/20 font-semibold uppercase tracking-wider">DIPAKAI M2B</span>
-                    </div>
-                    <p class="text-[10px] text-slate-400 leading-relaxed font-light">
-                        Email bisnis profesional (@namaperusahaan) yang jadi tulang punggung email M2B — tanpa nyasar ke folder spam.
-                    </p>
-                    <div class="pt-0.5">
-                        <a href="https://emailkerja.id" target="_blank" rel="noopener noreferrer"
-                           class="inline-flex items-center text-[10px] font-bold text-emerald-400 hover:text-emerald-300 transition gap-1">
-                            Daftar Sekarang &rarr;
-                        </a>
-                    </div>
-                </div>
+                </a>
 
                 <!-- Partner 3: Mora Bangun Solutions -->
-                <div class="bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2 hover:border-cyan-500/40 transition duration-300">
+                <a href="https://morabangun.com" target="_blank" rel="noopener noreferrer"
+                   class="group block bg-white/5 border border-white/10 rounded-xl p-3.5 space-y-2 hover:border-cyan-500/40 transition duration-300">
                     <div class="flex flex-col gap-1.5">
                         <div class="flex items-center gap-1.5">
                             <div class="w-5 h-5 rounded bg-cyan-600 flex items-center justify-center text-[10px] font-bold text-slate-950 shrink-0">M</div>
@@ -251,12 +255,11 @@
                         Jasa bikin aplikasi &amp; web bisnis. Bantu rapiin stok, kasir, &amp; keuangan usaha Anda.
                     </p>
                     <div class="pt-0.5">
-                        <a href="https://morabangun.com" target="_blank" rel="noopener noreferrer"
-                           class="inline-flex items-center text-[10px] font-bold text-cyan-400 hover:text-cyan-300 transition gap-1">
+                        <span class="inline-flex items-center text-[10px] font-bold text-cyan-400 group-hover:text-cyan-300 transition gap-1">
                             Kunjungi Web &rarr;
-                        </a>
+                        </span>
                     </div>
-                </div>
+                </a>
             </div>
 
             <!-- Footer text in right panel -->
@@ -267,8 +270,5 @@
         </div>
 
     </div>
-
-    {{-- Affiliate tracking: Emailkerja.id (partner ecosystem card di atas) --}}
-    <script type='text/javascript' src='https://member.kirim.email/aff/scripts/m2b_email/34'></script>
 </body>
 </html>
