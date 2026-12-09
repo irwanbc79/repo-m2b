@@ -200,17 +200,15 @@
 
                 <!-- Partner 1: EximPedia.pro (Posisi teratas — paling relevan untuk audiens ekspor-impor) -->
                 <a href="https://eximpedia.pro/?utm_source=portal_m2b&utm_medium=login_sidebar&utm_campaign=partner_ecosystem" target="_blank" rel="noopener noreferrer"
-                   class="group block bg-gradient-to-br from-emerald-500/10 to-white/5 border border-emerald-400/25 rounded-xl p-3.5 space-y-2 hover:border-emerald-400/60 hover:bg-emerald-500/15 transition duration-300">
+                   class="group relative block mt-2 bg-gradient-to-br from-emerald-500/10 to-white/5 border border-amber-400/50 rounded-xl p-3.5 pt-4 space-y-2 hover:border-amber-300 hover:bg-emerald-500/15 transition duration-300 shadow-[0_0_16px_rgba(251,191,36,0.12)]">
+                    <span class="absolute -top-2.5 right-3 z-10 inline-flex items-center gap-1 text-[9px] text-slate-950 bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-400 px-2.5 py-0.5 rounded-full border border-yellow-200 font-extrabold uppercase tracking-wider shadow-[0_0_14px_rgba(251,191,36,0.95)] animate-pulse">
+                        <span class="w-1.5 h-1.5 rounded-full bg-amber-900 animate-ping"></span>
+                        REKOMENDASI
+                    </span>
                     <div class="flex flex-col gap-1.5">
-                        <div class="flex items-center justify-between gap-1.5">
-                            <div class="flex items-center gap-1.5 min-w-0">
-                                <div class="w-5 h-5 rounded bg-emerald-500 flex items-center justify-center text-[10px] font-extrabold text-slate-950 shrink-0">EX</div>
-                                <span class="text-xs font-bold text-white truncate">EximPedia.pro</span>
-                            </div>
-                            <span class="inline-flex items-center gap-1 text-[9px] text-slate-950 bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-400 px-2 py-0.5 rounded-full border border-yellow-200 font-extrabold uppercase tracking-wider shrink-0 shadow-[0_0_14px_rgba(251,191,36,0.9)] animate-pulse">
-                                <span class="w-1.5 h-1.5 rounded-full bg-amber-900 animate-ping"></span>
-                                REKOMENDASI
-                            </span>
+                        <div class="flex items-center gap-1.5">
+                            <div class="w-5 h-5 rounded bg-emerald-500 flex items-center justify-center text-[10px] font-extrabold text-slate-950 shrink-0">EX</div>
+                            <span class="text-xs font-bold text-white">EximPedia.pro</span>
                         </div>
                         <span class="self-start text-[9px] text-emerald-400 bg-emerald-400/10 px-2 py-0.5 rounded border border-emerald-400/20 font-semibold uppercase tracking-wider">BTKI &amp; LARTAS</span>
                     </div>
