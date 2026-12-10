@@ -819,6 +819,7 @@ class EmailInbox extends Component
     }
 
     public $showReplyModal = false;
+    public ?string $sendError = null;
     public $emailMode = 'reply'; // 'reply' or 'forward'
     public $replyTo = "";
     public $replyCc = "";
@@ -891,6 +892,7 @@ class EmailInbox extends Component
     public function openComposeModal()
     {
         $this->resetErrorBag();
+        $this->sendError = null;
         $this->emailMode = 'compose';
         $this->replyTo = '';
         $this->replyCc = auth()->user()->email ?? '';
@@ -930,6 +932,7 @@ class EmailInbox extends Component
         if (!$this->selectedEmail) return;
 
         $this->resetErrorBag();
+        $this->sendError = null;
         $this->emailMode = 'reply';
         $this->replyTo = $this->selectedEmail['from'];
         $this->replyCc = auth()->user()->email ?? '';
@@ -945,6 +948,7 @@ class EmailInbox extends Component
         if (!$this->selectedEmail) return;
 
         $this->resetErrorBag();
+        $this->sendError = null;
         $this->emailMode = 'forward';
         $this->replyTo = '';
         $this->replyCc = auth()->user()->email ?? '';
@@ -1053,11 +1057,15 @@ class EmailInbox extends Component
 
     public function sendReply()
     {
+        $this->sendError = null;
+        $this->replyTo = trim((string) $this->replyTo);
+        $this->replySubject = trim((string) $this->replySubject);
+
         $rules = [
             'replyTo' => 'required|email',
             'replySubject' => 'required|string',
             'replyBody' => 'required|string|min:5',
-            'newAttachments.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,doc,docx,xls,xlsx,zip',
+            'newAttachments.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx,csv,txt,zip',
         ];
 
         $this->validate($rules, [
@@ -1066,6 +1074,8 @@ class EmailInbox extends Component
             'replySubject.required' => 'Subjek email tidak boleh kosong.',
             'replyBody.required' => 'Isi pesan email tidak boleh kosong.',
             'replyBody.min' => 'Isi pesan email minimal 5 karakter.',
+            'newAttachments.*.max' => 'Ukuran file lampiran maksimal 10MB per file.',
+            'newAttachments.*.mimes' => 'Format lampiran harus PDF, gambar, Office, CSV, TXT, atau ZIP.',
         ]);
 
         // Parse and validate CC
@@ -1188,9 +1198,9 @@ class EmailInbox extends Component
             \App\Models\ActivityLog::record('Email', $logAction, $fromEmail, $logDesc);
 
             // Cap waktu balasan pada email aslinya jika reply
-            if ($this->emailMode === 'reply' && !empty($this->selectedEmail['id'])) {
+            if ($this->emailMode === 'reply' && !empty($this->selectedEmail['db_id'])) {
                 try {
-                    \App\Models\Email::where('id', $this->selectedEmail['id'])
+                    \App\Models\Email::where('id', $this->selectedEmail['db_id'])
                         ->whereNull('replied_at')
                         ->update([
                             'replied_at' => now(),
@@ -1203,19 +1213,27 @@ class EmailInbox extends Component
 
             $msgType = $this->emailMode === 'compose' ? 'Email baru' : ($this->emailMode === 'forward' ? 'Forward' : 'Reply');
             $ccFeedback = !empty($ccEmails) ? ' dan tembusan (CC) ke ' . implode(', ', $ccEmails) : '';
-            session()->flash('message', "✅ {$msgType} berhasil dikirim ke {$this->replyTo}{$ccFeedback}!");
+            session()->flash('message', "✅ {$msgType} berhasil dikirim ke {$this->replyTo}{$ccFeedback} (tercatat di tab Terkirim).");
 
             $this->showReplyModal = false;
+            $this->sendError = null;
             $this->reset(['replyTo', 'replyCc', 'replySubject', 'replyBody', 'forwardAttachments', 'emailMode']);
             $this->resetNewAttachments();
             
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error('Failed to send email', [
                 'error' => $e->getMessage(),
                 'to' => $this->replyTo,
                 'mailbox' => $this->activeAccount
             ]);
-            session()->flash('error', 'Gagal mengirim email: ' . $e->getMessage());
+            $rawError = $e->getMessage();
+            if (stripos($rawError, '550') !== false && stripos($rawError, 'does not exist') !== false) {
+                $friendly = "Alamat email penerima ({$this->replyTo}) ditolak server karena tidak ditemukan / tidak aktif (550 Mailbox does not exist). Periksa kembali alamat email tujuan.";
+            } else {
+                $friendly = 'Gagal mengirim email: ' . $rawError;
+            }
+            $this->sendError = $friendly;
+            session()->flash('error', $friendly);
         }
     }
 
@@ -1291,6 +1309,7 @@ class EmailInbox extends Component
     public function closeReplyModal()
     {
         $this->showReplyModal = false;
+        $this->sendError = null;
         $this->reset(['replyTo', 'replyCc', 'replySubject', 'replyBody', 'forwardAttachments', 'emailMode']);
         $this->resetNewAttachments();
     }

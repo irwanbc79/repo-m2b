@@ -6,7 +6,7 @@
     @section('header', 'Communication Center')
 
     {{-- Floating Executive Toast Notifications (Anti-Layout Shift) --}}
-    <div class="fixed top-6 right-6 z-[9999] pointer-events-none space-y-2 max-w-md w-full">
+    <div class="fixed top-6 right-6 z-[10050] pointer-events-none space-y-2 max-w-md w-full">
         @if (session()->has('message'))
             <div x-data="{ show: true }"
                  x-show="show"
@@ -933,6 +933,25 @@
                                 <textarea wire:model="replyBody" rows="10" class="w-full border-gray-200 rounded-xl text-sm focus:ring-blue-500 focus:border-blue-500 py-3 px-4" placeholder="Type your message here..."></textarea>
                                 @error('replyBody') <span class="text-xs text-red-500 mt-1 block">{{ $message }}</span> @enderror
                             </div>
+
+                            @if($sendError || $errors->any())
+                            <div class="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 flex items-start gap-3">
+                                <span class="w-6 h-6 rounded-full bg-red-100 text-red-600 flex items-center justify-center shrink-0 font-bold">!</span>
+                                <div class="flex-1 space-y-1">
+                                    <p class="font-bold text-red-900">Email gagal dikirim</p>
+                                    @if($sendError)
+                                        <p class="leading-relaxed">{{ $sendError }}</p>
+                                    @endif
+                                    @if($errors->any())
+                                        <ul class="list-disc list-inside space-y-0.5">
+                                            @foreach($errors->all() as $err)
+                                                <li>{{ $err }}</li>
+                                            @endforeach
+                                        </ul>
+                                    @endif
+                                </div>
+                            </div>
+                            @endif
                         </div>
                         <div class="px-8 py-5 bg-gray-50 flex justify-end items-center gap-3 border-t border-gray-100">
                             <button type="button" wire:click="closeReplyModal" class="px-6 py-2.5 text-xs font-black text-gray-400 uppercase tracking-widest hover:text-gray-600 transition-all">Batal</button>

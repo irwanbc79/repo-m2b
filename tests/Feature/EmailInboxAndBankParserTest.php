@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Livewire\Livewire;
 use Tests\TestCase;
 
@@ -138,5 +139,62 @@ class EmailInboxAndBankParserTest extends TestCase
 
         $this->assertStringContainsString('Masa aktif domain m2b.co.id telah berakhir.', $cleaned);
         $this->assertStringContainsString('</html>', $cleaned);
+    }
+
+    public function test_send_reply_sets_visible_error_on_smtp_failure_and_records_replied_at_on_success(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $emailId = DB::table('emails')->insertGetId([
+            'mailbox' => 'sales',
+            'uid' => 101,
+            'message_id' => '<orig-101@example.com>',
+            'subject' => 'Permintaan Harga',
+            'from_email' => 'client@example.com',
+            'from_name' => 'Client',
+            'body' => 'Mohon penawaran',
+            'is_read' => true,
+            'email_date' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        // 1. Simulasi SMTP gagal (mis. 550 Mailbox does not exist)
+        Mail::shouldReceive('html')
+            ->once()
+            ->andThrow(new \RuntimeException('Expected response code "250/251/252" but got code "550", with message "550 5.1.2 Mailbox does not exist.".'));
+
+        config(['imap.accounts.sales.smtp' => null]);
+
+        Livewire::actingAs($admin)
+            ->test(EmailInbox::class)
+            ->call('switchAccount', 'sales')
+            ->call('selectEmail', $emailId)
+            ->call('openReplyModal')
+            ->set('replyTo', ' import@asiagrow.com ')
+            ->set('replySubject', 'Re: Permintaan Harga')
+            ->set('replyBody', 'Berikut penawaran kami.')
+            ->call('sendReply')
+            ->assertSet('showReplyModal', true)
+            ->assertSee('550 Mailbox does not exist');
+
+        $this->assertSame(0, DB::table('sent_emails')->count());
+
+        // 2. Simulasi kirim sukses -> modal tertutup, sent_emails tercatat, replied_at terisi
+        Mail::shouldReceive('html')->once()->andReturnNull();
+
+        Livewire::actingAs($admin)
+            ->test(EmailInbox::class)
+            ->call('switchAccount', 'sales')
+            ->call('selectEmail', $emailId)
+            ->call('openReplyModal')
+            ->set('replyTo', 'client@example.com')
+            ->set('replySubject', 'Re: Permintaan Harga')
+            ->set('replyBody', 'Berikut penawaran kami.')
+            ->call('sendReply')
+            ->assertSet('showReplyModal', false)
+            ->assertSet('sendError', null);
+
+        $this->assertSame(1, DB::table('sent_emails')->count());
+        $this->assertNotNull(DB::table('emails')->where('id', $emailId)->value('replied_at'));
     }
 }
