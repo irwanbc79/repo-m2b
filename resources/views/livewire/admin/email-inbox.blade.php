@@ -141,6 +141,11 @@
                         <span class="w-1.5 h-1.5 rounded-full {{ $filter === 'unread' ? 'bg-white' : 'bg-blue-500' }}"></span>
                         <span>Belum Dibaca</span>
                     </button>
+                    <button type="button" wire:click="setFilter('replied')"
+                            class="px-2.5 py-1 rounded-lg transition whitespace-nowrap flex items-center gap-1 {{ $filter === 'replied' ? 'bg-emerald-600 text-white font-bold shadow-sm shadow-emerald-500/20' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
+                        <span>↩</span>
+                        <span>Sudah Dibalas</span>
+                    </button>
                     <button type="button" wire:click="setFilter('attachments')"
                             class="px-2.5 py-1 rounded-lg transition whitespace-nowrap flex items-center gap-1 {{ $filter === 'attachments' ? 'bg-blue-600 text-white font-bold shadow-sm shadow-blue-500/20' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
                         <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13"></path></svg>
@@ -206,12 +211,21 @@
                                     <h4 class="text-sm truncate leading-snug {{ !$email['is_read'] ? 'font-bold text-gray-900' : 'text-gray-600' }}">
                                         {{ $email['name'] }}
                                     </h4>
-                                    @if(isset($email['sender_badge']) && !empty($email['sender_badge']['label']))
-                                        <div class="mt-0.5">
-                                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border {{ $email['sender_badge']['bg'] }}">
-                                                <span class="w-1.5 h-1.5 rounded-full {{ $email['sender_badge']['dot'] }}"></span>
-                                                {{ $email['sender_badge']['label'] }}
-                                            </span>
+                                    @if((isset($email['sender_badge']) && !empty($email['sender_badge']['label'])) || !empty($email['is_replied']))
+                                        <div class="mt-0.5 flex flex-wrap items-center gap-1">
+                                            @if(isset($email['sender_badge']) && !empty($email['sender_badge']['label']))
+                                                <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-semibold border {{ $email['sender_badge']['bg'] }}">
+                                                    <span class="w-1.5 h-1.5 rounded-full {{ $email['sender_badge']['dot'] }}"></span>
+                                                    {{ $email['sender_badge']['label'] }}
+                                                </span>
+                                            @endif
+                                            @if(!empty($email['is_replied']))
+                                                <span title="Sudah dibalas{{ !empty($email['replied_by_name']) ? ' oleh ' . $email['replied_by_name'] : '' }}{{ !empty($email['replied_at']) ? ' (' . $email['replied_at'] . ')' : '' }}"
+                                                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                    <span>↩</span>
+                                                    <span>Dibalas</span>
+                                                </span>
+                                            @endif
                                         </div>
                                     @endif
                                 </div>
@@ -263,6 +277,16 @@
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold border {{ $selectedEmail['sender_badge']['bg'] }}">
                                             <span class="w-1.5 h-1.5 rounded-full {{ $selectedEmail['sender_badge']['dot'] }}"></span>
                                             {{ $selectedEmail['sender_badge']['label'] }}
+                                        </span>
+                                    @endif
+                                    @if(!empty($selectedEmail['is_replied']))
+                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                            <span>✓ Sudah Dibalas</span>
+                                            @if(!empty($selectedEmail['replied_by_name']) || !empty($selectedEmail['replied_at']))
+                                                <span class="font-medium text-emerald-600">
+                                                    · {{ trim(($selectedEmail['replied_by_name'] ?? '') . (!empty($selectedEmail['replied_at']) ? ' (' . $selectedEmail['replied_at'] . ' WIB)' : '')) }}
+                                                </span>
+                                            @endif
                                         </span>
                                     @endif
                                 </div>

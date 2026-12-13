@@ -96,7 +96,7 @@ class EmailInbox extends Component
 
     public function setFilter($filter)
     {
-        $this->filter = in_array($filter, ['all', 'unread', 'attachments']) ? $filter : 'all';
+        $this->filter = in_array($filter, ['all', 'unread', 'replied', 'attachments']) ? $filter : 'all';
         $this->loadEmails();
     }
 
@@ -116,6 +116,8 @@ class EmailInbox extends Component
 
         if ($this->filter === 'unread') {
             $query->where('is_read', false);
+        } elseif ($this->filter === 'replied') {
+            $query->whereNotNull('replied_at');
         } elseif ($this->filter === 'attachments') {
             $query->whereExists(function ($sub) {
                 $sub->select(DB::raw(1))
@@ -137,6 +139,11 @@ class EmailInbox extends Component
                 ->groupBy('email_id')
                 ->pluck('c', 'email_id');
 
+        $repliedByIds = $emails->pluck('replied_by')->filter()->unique();
+        $repliedByNames = $repliedByIds->isEmpty()
+            ? collect()
+            : DB::table('users')->whereIn('id', $repliedByIds)->pluck('name', 'id');
+
         $this->emails = $emails->map(fn ($email) => [
             'db_id' => $email->id,
             'uid' => $email->uid,
@@ -145,6 +152,9 @@ class EmailInbox extends Component
             'name' => $email->from_name ?: $email->from_email,
             'date' => $email->email_date ? Carbon::parse($email->email_date)->format('d M H:i') : '',
             'is_read' => (bool) $email->is_read,
+            'is_replied' => !empty($email->replied_at),
+            'replied_at' => $email->replied_at ? Carbon::parse($email->replied_at)->format('d M H:i') : null,
+            'replied_by_name' => $email->replied_by ? ($repliedByNames[$email->replied_by] ?? null) : null,
             'attachments' => (int) ($attachmentCounts[$email->id] ?? 0),
             'sender_badge' => $this->getSenderBadgeType($email->from_email),
         ])->toArray();
@@ -194,6 +204,10 @@ class EmailInbox extends Component
             ->map(fn($a) => (array) $a)
             ->toArray();
 
+        $repliedByName = !empty($email->replied_by)
+            ? DB::table('users')->where('id', $email->replied_by)->value('name')
+            : null;
+
         $this->selectedEmail = [
             'db_id' => $email->id,
             'subject' => $email->subject ?: '(No Subject)',
@@ -203,6 +217,9 @@ class EmailInbox extends Component
             // 'body' => $email->body ?: '(Konten kosong)', // REMOVED FOR IFRAME OPTIMIZATION
             'attachments' => $attachments,
             'sender_badge' => $this->getSenderBadgeType($email->from_email),
+            'is_replied' => !empty($email->replied_at),
+            'replied_at' => $email->replied_at ? Carbon::parse($email->replied_at)->format('d M Y H:i') : null,
+            'replied_by_name' => $repliedByName,
         ];
         
         // Auto-select all attachments by default KECUALI file video (hemat storage pabean)
@@ -1211,15 +1228,35 @@ class EmailInbox extends Component
             $logDesc = ($this->emailMode === 'compose' ? 'Kirim email baru' : ($this->emailMode === 'forward' ? 'Forward email' : 'Balas email')) . " dari {$fromEmail} ke {$this->replyTo} Subjek: {$this->replySubject}" . ($ccString ? " (CC: {$ccString})" : "");
             \App\Models\ActivityLog::record('Email', $logAction, $fromEmail, $logDesc);
 
-            // Cap waktu balasan pada email aslinya jika reply
+            // Cap waktu balasan pada email aslinya jika reply & perbarui state UI langsung
             if ($this->emailMode === 'reply' && !empty($this->selectedEmail['db_id'])) {
                 try {
-                    \App\Models\Email::where('id', $this->selectedEmail['db_id'])
+                    $repliedNow = now();
+                    $repliedByName = auth()->user()->name ?? null;
+                    $repliedEmailId = (int) $this->selectedEmail['db_id'];
+
+                    \App\Models\Email::where('id', $repliedEmailId)
                         ->whereNull('replied_at')
                         ->update([
-                            'replied_at' => now(),
+                            'replied_at' => $repliedNow,
                             'replied_by' => auth()->id(),
                         ]);
+
+                    if (empty($this->selectedEmail['is_replied'])) {
+                        $this->selectedEmail['is_replied'] = true;
+                        $this->selectedEmail['replied_at'] = $repliedNow->format('d M Y H:i');
+                        $this->selectedEmail['replied_by_name'] = $repliedByName;
+                    }
+
+                    foreach ($this->emails as &$row) {
+                        if ((int) ($row['db_id'] ?? 0) === $repliedEmailId && empty($row['is_replied'])) {
+                            $row['is_replied'] = true;
+                            $row['replied_at'] = $repliedNow->format('d M H:i');
+                            $row['replied_by_name'] = $repliedByName;
+                            break;
+                        }
+                    }
+                    unset($row);
                 } catch (\Throwable $e) {
                     \Log::warning('[email-inbox] gagal mencatat waktu balas: ' . $e->getMessage());
                 }

@@ -192,7 +192,11 @@ class EmailInboxAndBankParserTest extends TestCase
             ->set('replyBody', 'Berikut penawaran kami.')
             ->call('sendReply')
             ->assertSet('showReplyModal', false)
-            ->assertSet('sendError', null);
+            ->assertSet('sendError', null)
+            ->assertSet('selectedEmail.is_replied', true)
+            ->assertSee('Sudah Dibalas')
+            ->call('setFilter', 'replied')
+            ->assertCount('emails', 1);
 
         $this->assertSame(1, DB::table('sent_emails')->count());
         $this->assertNotNull(DB::table('emails')->where('id', $emailId)->value('replied_at'));
