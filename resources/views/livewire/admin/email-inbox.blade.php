@@ -142,7 +142,8 @@
                         <span>Belum Dibaca</span>
                     </button>
                     <button type="button" wire:click="setFilter('replied')"
-                            class="px-2.5 py-1 rounded-lg transition whitespace-nowrap flex items-center gap-1 {{ $filter === 'replied' ? 'bg-emerald-600 text-white font-bold shadow-sm shadow-emerald-500/20' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
+                            @if($filter === 'replied') style="background: linear-gradient(135deg, #f97316 0%, #fb923c 100%); color: #ffffff; box-shadow: 0 2px 8px rgba(249,115,22,0.45);" @endif
+                            class="px-2.5 py-1 rounded-lg transition whitespace-nowrap flex items-center gap-1 {{ $filter === 'replied' ? 'bg-orange-500 text-white font-bold' : 'bg-gray-100 text-gray-600 hover:bg-gray-200' }}">
                         <span>↩</span>
                         <span>Sudah Dibalas</span>
                     </button>
@@ -221,7 +222,8 @@
                                             @endif
                                             @if(!empty($email['is_replied']))
                                                 <span title="Sudah dibalas{{ !empty($email['replied_by_name']) ? ' oleh ' . $email['replied_by_name'] : '' }}{{ !empty($email['replied_at']) ? ' (' . $email['replied_at'] . ')' : '' }}"
-                                                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                                      style="background: linear-gradient(135deg, #f97316 0%, #fb923c 100%); color: #ffffff; border-color: #ea580c; box-shadow: 0 0 8px rgba(249,115,22,0.55);"
+                                                      class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-bold border">
                                                     <span>↩</span>
                                                     <span>Dibalas</span>
                                                 </span>
@@ -280,10 +282,11 @@
                                         </span>
                                     @endif
                                     @if(!empty($selectedEmail['is_replied']))
-                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border bg-emerald-50 text-emerald-700 border-emerald-200">
+                                        <span style="background: linear-gradient(135deg, #f97316 0%, #fb923c 100%); color: #ffffff; border-color: #ea580c; box-shadow: 0 0 12px rgba(249,115,22,0.6);"
+                                              class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border">
                                             <span>✓ Sudah Dibalas</span>
                                             @if(!empty($selectedEmail['replied_by_name']) || !empty($selectedEmail['replied_at']))
-                                                <span class="font-medium text-emerald-600">
+                                                <span style="color: #fff7ed;" class="font-medium">
                                                     · {{ trim(($selectedEmail['replied_by_name'] ?? '') . (!empty($selectedEmail['replied_at']) ? ' (' . $selectedEmail['replied_at'] . ' WIB)' : '')) }}
                                                 </span>
                                             @endif
