@@ -1122,6 +1122,7 @@ class EmailInbox extends Component
         }
 
         $sentWithCustom = false;
+        $dynamicSmtpError = null;
 
         $imapConfig = config("imap.accounts.{$this->activeAccount}");
         $mailboxSmtp = $imapConfig['smtp'] ?? null;
@@ -1138,9 +1139,11 @@ class EmailInbox extends Component
                         'encryption' => $mailboxSmtp['encryption'] ?? 'tls',
                         'username' => $imapConfig['username'],
                         'password' => $imapConfig['password'],
-                        'timeout' => null,
+                        'timeout' => 15,
                     ]
                 ]);
+
+                \Mail::purge('dynamic_smtp');
 
                 \Mail::mailer('dynamic_smtp')->html($htmlBody, function($message) use ($fromEmail, $fromName, $ccEmails) {
                     $message->to($this->replyTo)
@@ -1157,12 +1160,23 @@ class EmailInbox extends Component
                 $sentWithCustom = true;
                 \Log::info("Email berhasil dikirim via SMTP Dinamis: {$fromEmail}");
             } catch (\Exception $e) {
-                \Log::warning("Gagal mengirim menggunakan SMTP Dinamis untuk {$this->activeAccount}, menggunakan fallback default: " . $e->getMessage());
+                $dynamicSmtpError = $e;
+                \Log::warning("Gagal mengirim menggunakan SMTP Dinamis untuk {$this->activeAccount}: " . $e->getMessage());
             }
         }
 
         try {
             if (!$sentWithCustom) {
+                $defaultMailer = config('mail.default');
+                $defaultHost = config("mail.mailers.{$defaultMailer}.host");
+                $defaultPort = (int) config("mail.mailers.{$defaultMailer}.port");
+                $dynamicHost = $mailboxSmtp['host'] ?? null;
+                $dynamicPort = (int) ($mailboxSmtp['port'] ?? 587);
+
+                if ($dynamicSmtpError && $defaultHost && $dynamicHost && strcasecmp($defaultHost, $dynamicHost) === 0 && $defaultPort === $dynamicPort) {
+                    throw $dynamicSmtpError;
+                }
+
                 \Log::info("Mengirim email menggunakan fallback default mailer (no-reply)");
                 
                 \Mail::html($htmlBody, function($message) use ($fromEmail, $fromName, $ccEmails) {
@@ -1229,6 +1243,8 @@ class EmailInbox extends Component
             $rawError = $e->getMessage();
             if (stripos($rawError, '550') !== false && stripos($rawError, 'does not exist') !== false) {
                 $friendly = "Alamat email penerima ({$this->replyTo}) ditolak server karena tidak ditemukan / tidak aktif (550 Mailbox does not exist). Periksa kembali alamat email tujuan.";
+            } elseif (stripos($rawError, 'timed out') !== false || stripos($rawError, 'timeout') !== false) {
+                $friendly = "Koneksi ke server email (SMTP) mengalami timeout. Kemungkinan server email sedang gangguan atau lambat. Silakan coba beberapa saat lagi atau hubungi admin. Detail: {$rawError}";
             } else {
                 $friendly = 'Gagal mengirim email: ' . $rawError;
             }
