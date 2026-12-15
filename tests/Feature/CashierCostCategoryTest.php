@@ -37,6 +37,7 @@ class CashierCostCategoryTest extends TestCase
 
     public function test_payment_from_customer_tersimpan_dengan_cost_category_null(): void
     {
+        config(['cashier.auto_journal_on_system_payment' => true]);
         $tx = app(CashierService::class)->processPayment([
             'type' => 'in',
             'category' => 'payment_from_customer',
@@ -53,6 +54,7 @@ class CashierCostCategoryTest extends TestCase
 
     public function test_payment_to_vendor_dinormalisasi_ke_nilai_enum_valid(): void
     {
+        config(['cashier.auto_journal_on_system_payment' => true]);
         $tx = app(CashierService::class)->processPayment([
             'type' => 'out',
             'category' => 'payment_to_vendor',
@@ -67,6 +69,7 @@ class CashierCostCategoryTest extends TestCase
 
     public function test_cost_category_valid_tidak_diubah(): void
     {
+        config(['cashier.auto_journal_on_system_payment' => true]);
         $tx = app(CashierService::class)->processPayment([
             'type' => 'out',
             'category' => 'operational_expense',

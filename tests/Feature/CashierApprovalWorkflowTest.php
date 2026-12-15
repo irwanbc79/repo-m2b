@@ -132,6 +132,7 @@ class CashierApprovalWorkflowTest extends TestCase
             'created_by' => $this->kasir->id,
         ];
 
+        config(['cashier.auto_journal_on_system_payment' => true]);
         $langsung = app(CashierService::class)->processPayment($payload);
 
         $draft = app(CashierService::class)->submitForApproval($payload);
@@ -208,6 +209,7 @@ class CashierApprovalWorkflowTest extends TestCase
     public function test_jalur_sistem_tetap_langsung_terbukukan(): void
     {
         // Job costing / invoice / backfill tidak ikut antrian verifikasi.
+        config(['cashier.auto_journal_on_system_payment' => true]);
         $tx = app(CashierService::class)->processPayment([
             'type' => 'out',
             'cost_category' => 'shipment',

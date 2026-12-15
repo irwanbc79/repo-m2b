@@ -1144,11 +1144,15 @@ class SimpleCashier extends Component
             if ($this->editingId) {
                 $cashTransaction = $this->cashierService->updateTransaction($this->editingId, $data, $this->attachment);
                 $message = 'Transaksi berhasil diperbarui dan kembali masuk antrian verifikasi accounting.';
-            } else {
+            } elseif ((bool) config('cashier.require_approval', false)) {
                 // Fase 2: input kasir tidak langsung masuk buku — menunggu
                 // verifikasi accounting dulu.
                 $cashTransaction = $this->cashierService->submitForApproval($data, $this->attachment);
                 $message = 'Transaksi tersimpan dan menunggu verifikasi accounting. Belum masuk pembukuan.';
+            } else {
+                // Mode Kasir Mandiri: langsung tercatat di Kasir tanpa antrian ACC & tanpa auto-jurnal.
+                $cashTransaction = $this->cashierService->recordDirectCashTransaction($data, $this->attachment);
+                $message = 'Transaksi tersimpan langsung di buku Kasir (tanpa auto-jurnal).';
             }
             
             DB::commit();

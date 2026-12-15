@@ -26,8 +26,9 @@ class CashierService
             // 1. Determine accounts based on transaction type
             $accounts = $this->determineAccounts($data);
             
-            // 2. Create Journal Entry
-            $journal = $this->createJournal($data, $accounts);
+            // 2. Create Journal Entry (configurable for system payments)
+            $autoJournal = (bool) config('cashier.auto_journal_on_system_payment', true);
+            $journal = $autoJournal ? $this->createJournal($data, $accounts) : null;
             
             // 3. Create Cash Transaction
             $cashTransaction = $this->createCashTransaction($data, $accounts, $journal);
@@ -94,6 +95,32 @@ class CashierService
     }
 
     /**
+     * Simpan input kasir langsung sebagai catatan kas internal mandiri
+     * (tanpa antrian ACC Accounting dan tanpa auto-jurnal).
+     */
+    public function recordDirectCashTransaction(array $data, $attachment = null): CashTransaction
+    {
+        return DB::transaction(function () use ($data, $attachment) {
+            $accounts = $this->determineAccounts($data);
+
+            $cashTransaction = CashTransaction::create(
+                $this->buildCashTransactionAttributes($data, $accounts, null, CashTransaction::STATUS_APPROVED)
+            );
+
+            if ($attachment) {
+                $path = $attachment->store('cash-transactions', 'public');
+                $cashTransaction->update(['proof_file' => $path]);
+            }
+
+            if ((bool) config('cashier.update_invoice_on_direct_record', false)) {
+                $this->updateRelatedRecords($cashTransaction->refresh(), $data);
+            }
+
+            return $cashTransaction->refresh();
+        });
+    }
+
+    /**
      * Simpan input kasir sebagai transaksi menunggu verifikasi.
      */
     public function submitForApproval(array $data, $attachment = null): CashTransaction
@@ -104,35 +131,9 @@ class CashierService
             // akun gagal di depan — bukan nanti waktu diverifikasi.
             $accounts = $this->determineAccounts($data);
 
-            $cashTransaction = CashTransaction::create([
-                'transaction_date' => $data['transaction_date'] ?? now(),
-                'type' => (stripos($data['type'] ?? $data['transaction_type'] ?? 'in', 'in') !== false) ? 'in' : 'out',
-                'amount' => $data['amount'] ?? 0,
-                'account_id' => $accounts['debit_account']->id,
-                'counter_account_id' => $accounts['credit_account']->id,
-                'invoice_id' => $data['invoice_id'] ?? null,
-                'invoice_payment_id' => $data['invoice_payment_id'] ?? null,
-                'shipment_id' => $data['shipment_id'] ?? null,
-                'vendor_id' => $data['vendor_id'] ?? null,
-                'customer_id' => $data['customer_id'] ?? null,
-                'job_cost_id' => $data['job_cost_id'] ?? null,
-                'vendor_bill_id' => $data['vendor_bill_id'] ?? null,
-                'description' => $data['description'] ?? '',
-                'counterpart_type' => $data['counterpart_type'] ?? null,
-                'cost_category' => $this->normalizeCostCategory($data),
-                'expense_category' => $data['expense_category'] ?? null,
-                'currency' => $data['currency'] ?? 'IDR',
-                'exchange_rate' => $data['exchange_rate'] ?? 1,
-
-                // Belum masuk buku
-                'journal_id' => null,
-                'is_posted' => false,
-                'posted_at' => null,
-                'approval_status' => CashTransaction::STATUS_PENDING,
-                'submitted_at' => now(),
-
-                'created_by' => $data['created_by'] ?? Auth::id() ?? 1,
-            ]);
+            $cashTransaction = CashTransaction::create(
+                $this->buildCashTransactionAttributes($data, $accounts, null, CashTransaction::STATUS_PENDING)
+            );
 
             if ($attachment) {
                 $path = $attachment->store('cash-transactions', 'public');
@@ -378,11 +379,17 @@ class CashierService
     }
 
     /**
-     * Create Cash Transaction record
+     * Build normalized attributes for creating a CashTransaction record.
      */
-    protected function createCashTransaction(array $data, array $accounts, Journal $journal)
-    {
-        return CashTransaction::create([
+    protected function buildCashTransactionAttributes(
+        array $data,
+        array $accounts,
+        ?Journal $journal,
+        string $approvalStatus
+    ): array {
+        $isApproved = $approvalStatus === CashTransaction::STATUS_APPROVED;
+
+        return [
             'transaction_date' => $data['transaction_date'] ?? now(),
             'type' => (stripos($data['type'] ?? $data['transaction_type'] ?? 'in', 'in') !== false) ? 'in' : 'out',
             'amount' => $data['amount'] ?? 0,
@@ -399,18 +406,29 @@ class CashierService
             'proof_file' => $data['proof_file'] ?? null,
             'counterpart_type' => $data['counterpart_type'] ?? null,
             'cost_category' => $this->normalizeCostCategory($data),
-            'journal_id' => $journal->id,
-            'is_posted' => true,
-            'posted_at' => now(),
-            // Jalur sistem (job costing, invoice, backfill) tetap langsung
-            // terbukukan — antrian verifikasi hanya untuk input kasir manual.
-            'approval_status' => CashTransaction::STATUS_APPROVED,
+            'expense_category' => $data['expense_category'] ?? null,
+            'currency' => $data['currency'] ?? 'IDR',
+            'exchange_rate' => $data['exchange_rate'] ?? 1,
+            'journal_id' => $journal?->id,
+            'is_posted' => (bool) $journal,
+            'posted_at' => $journal ? now() : null,
+            'approval_status' => $approvalStatus,
             'submitted_at' => now(),
-            'approved_at' => now(),
+            'approved_at' => $isApproved ? now() : null,
             // Kolom NOT NULL di prod; dari console Auth::id() null → fallback
             // user sistem #1 (konsisten dgn AccountingService).
             'created_by' => $data['created_by'] ?? Auth::id() ?? 1,
-        ]);
+        ];
+    }
+
+    /**
+     * Create Cash Transaction record
+     */
+    protected function createCashTransaction(array $data, array $accounts, ?Journal $journal = null)
+    {
+        return CashTransaction::create(
+            $this->buildCashTransactionAttributes($data, $accounts, $journal, CashTransaction::STATUS_APPROVED)
+        );
     }
 
     /**

@@ -69,4 +69,41 @@ return [
     |
     */
     'auto_journal_on_approval' => env('CASHIER_AUTO_JOURNAL', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Wajib Verifikasi Accounting (Maker / Checker)
+    |--------------------------------------------------------------------------
+    |
+    | Jika false, input dari menu Kasir langsung berstatus 'approved' (stay di
+    | Kasir tanpa antrian ACC Accounting dan tanpa auto-jurnal). Cocok ketika
+    | Accounting menjurnal langsung dari Rekening Koran dan Kasir berfungsi
+    | sebagai buku catatan kas internal mandiri.
+    |
+    */
+    'require_approval' => env('CASHIER_REQUIRE_APPROVAL', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Update Status Invoice Saat Input Langsung Kasir
+    |--------------------------------------------------------------------------
+    |
+    | Saat require_approval = false, menjaga agar input kasir tidak otomatis
+    | mengubah status Invoice menjadi 'paid' tanpa verifikasi Accounting.
+    |
+    */
+    'update_invoice_on_direct_record' => env('CASHIER_UPDATE_INVOICE_ON_DIRECT', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Auto-Jurnal Jalur Sistem (Invoicing & Job Costing)
+    |--------------------------------------------------------------------------
+    |
+    | Mengatur apakah CashierService::processPayment() yang dipanggil dari
+    | InvoiceManager / JobCostingManager otomatis membentuk Jurnal Umum.
+    | Default false agar seluruh Jurnal Umum bank bersumber tunggal dari
+    | Rekonsiliasi Bank (Rekening Koran) yang dikerjakan Accounting.
+    |
+    */
+    'auto_journal_on_system_payment' => env('CASHIER_SYSTEM_AUTO_JOURNAL', false),
 ];
