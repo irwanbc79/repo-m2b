@@ -158,4 +158,21 @@ class CashierStandaloneModeTest extends TestCase
         $this->assertFalse($tx->is_posted);
         $this->assertSame(0, Journal::count());
     }
+
+    public function test_menu_kasir_simple_tersembunyi_di_sidebar_secara_default(): void
+    {
+        $accounting = User::factory()->create(['role' => 'staff_accounting']);
+
+        $this->actingAs($accounting)
+            ->get(route('accounting.journal'))
+            ->assertOk()
+            ->assertDontSee('Kasir (Simple)');
+
+        config(['cashier.show_in_sidebar' => true]);
+
+        $this->actingAs($accounting)
+            ->get(route('accounting.journal'))
+            ->assertOk()
+            ->assertSee('Kasir (Simple)');
+    }
 }

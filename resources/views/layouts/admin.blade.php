@@ -327,7 +327,9 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 @if(auth()->user()->hasPermission('cashier.view'))
                 <a href="{{ route('accounting.coa') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.coa') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Chart of Accounts</span></a>
                 <a href="{{ route('accounting.journal') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.journal') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">✍️</span><span class="sb-txt">Journal Entry</span></a>
+                @if(config('cashier.show_in_sidebar', false))
                 <a href="{{ route('simple-cashier') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('simple-cashier') ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Kasir (Simple)</span></a>
+                @endif
                 @endif
 
                 {{-- Laporan keuangan: bisa diakses auditor & staff keuangan --}}

@@ -106,4 +106,16 @@ return [
     |
     */
     'auto_journal_on_system_payment' => env('CASHIER_SYSTEM_AUTO_JOURNAL', false),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Tampilkan Menu Kasir (Simple) di Sidebar
+    |--------------------------------------------------------------------------
+    |
+    | Default false: operasional kas harian difokuskan ke menu Kas Kecil
+    | (Petty Cash). Route & tabel cash_transactions tetap dipertahankan
+    | untuk arsip histori audit, Dashboard, Reports, dan Job Costing.
+    |
+    */
+    'show_in_sidebar' => env('CASHIER_SHOW_IN_SIDEBAR', false),
 ];
