@@ -1215,12 +1215,15 @@ class EmailInbox extends Component
             // Simpan ke database sent_emails
             \App\Models\SentEmail::create([
                 'mailbox' => $this->activeAccount,
+                'source' => \App\Models\SentEmail::SOURCE_PORTAL,
+                'from_email' => $fromEmail,
                 'to_email' => $this->replyTo,
                 'cc_email' => $ccString,
                 'subject' => $this->replySubject,
                 'body' => $this->replyBody,
                 'user_id' => auth()->id(),
                 'user_name' => auth()->user()->name,
+                'sent_at' => now(),
             ]);
 
             // Catat ke ActivityLog

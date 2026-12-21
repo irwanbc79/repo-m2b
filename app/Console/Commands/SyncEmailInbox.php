@@ -2,18 +2,20 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use Webklex\IMAP\Facades\Client;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Log;
+use App\Http\Controllers\Admin\EmailAttachmentController;
+use App\Models\SentEmail;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Webklex\IMAP\Facades\Client;
 
 class SyncEmailInbox extends Command
 {
-    protected $signature = 'email:sync {mailbox?} {--force} {--backfill} {--days=7}';
-    protected $description = 'Sync IMAP email inbox — fetches recent emails using date-based query';
+    protected $signature = 'email:sync {mailbox?} {--force} {--backfill} {--days=7} {--skip-sent}';
+    protected $description = 'Sync IMAP email inbox & sent folder — fetches recent incoming and outgoing emails';
 
     protected array $mailboxes = ['sales', 'import', 'export', 'finance', 'gmail', 'pajak', 'shipping'];
 
@@ -191,13 +193,293 @@ class SyncEmailInbox extends Command
                 }
             }
 
-            $this->info("   📊 Hasil: {$syncedCount} email baru, {$skippedCount} sudah ada.");
+            $this->info("   📊 Hasil INBOX: {$syncedCount} email baru, {$skippedCount} sudah ada.");
+
+            // Sinkronisasi folder Sent (email keluar via Webmail/Browser/Gmail/HP)
+            if (!$this->option('skip-sent')) {
+                $this->syncSentFolder($client, $mailbox, $sinceDate, $limit);
+            }
 
         } catch (\Throwable $e) {
             $this->error("   ❌ Koneksi Error [{$mailbox}]: " . $e->getMessage());
             Log::error("IMAP sync failed for {$mailbox}: " . $e->getMessage(), [
                 'file' => $e->getFile() . ':' . $e->getLine(),
             ]);
+        }
+    }
+
+    /**
+     * Sinkronisasi folder Sent/Terkirim dari server IMAP (Hostinger, Gmail, Outlook, dll.)
+     * agar semua email keluar via browser Chrome / webmail / HP ikut tercatat di Portal M2B.
+     */
+    protected function syncSentFolder($client, string $mailbox, Carbon $sinceDate, int $limit): void
+    {
+        try {
+            $sentFolder = $this->findSentFolder($client);
+
+            if (!$sentFolder) {
+                $this->warn("   ⚠️ Folder Sent tidak ditemukan untuk {$mailbox}.");
+                return;
+            }
+
+            $folderLabel = $sentFolder->full_name ?? $sentFolder->name;
+            $this->info("   📤 Scan Folder Sent: {$folderLabel}");
+
+            try {
+                $messages = $sentFolder->messages()
+                    ->since($sinceDate)
+                    ->limit($limit)
+                    ->setFetchOrder('desc')
+                    ->get();
+            } catch (\Throwable $e) {
+                Log::warning("IMAP Sent SINCE query gagal untuk {$mailbox}, fallback ke all(): " . $e->getMessage());
+                $messages = $sentFolder->messages()
+                    ->all()
+                    ->limit($limit)
+                    ->setFetchOrder('desc')
+                    ->get();
+            }
+
+            $synced = 0;
+            $skipped = 0;
+
+            foreach ($messages as $message) {
+                try {
+                    $uid = (int) $message->getUid();
+                    $msgId = trim((string) $message->getMessageId());
+
+                    $fromList = $message->getFrom();
+                    $fromEmail = $fromList[0]->mail ?? (config("imap.accounts.{$mailbox}.username") ?: "unknown@m2b.co.id");
+                    $fromName = $fromList[0]->personal ?? null;
+
+                    $toAddresses = [];
+                    foreach ($message->getTo() ?? [] as $addr) {
+                        if (!empty($addr->mail)) {
+                            $toAddresses[] = $addr->mail;
+                        }
+                    }
+
+                    $ccAddresses = [];
+                    foreach ($message->getCc() ?? [] as $addr) {
+                        if (!empty($addr->mail)) {
+                            $ccAddresses[] = $addr->mail;
+                        }
+                    }
+
+                    $dateObj = $message->getDate();
+                    $sentAt = $dateObj instanceof Carbon ? $dateObj : Carbon::parse($dateObj->first());
+
+                    $inReplyTo = '';
+                    try {
+                        $inReplyTo = trim((string) $message->getInReplyTo());
+                    } catch (\Throwable $e) {
+                        $inReplyTo = '';
+                    }
+
+                    $cleanedBody = EmailAttachmentController::extractMessageBody($message);
+
+                    $saved = $this->ingestSentMessage($mailbox, [
+                        'imap_uid'    => $uid,
+                        'message_id'  => $msgId !== '' ? $msgId : null,
+                        'from_email'  => $fromEmail,
+                        'from_name'   => $fromName,
+                        'to_email'    => implode(', ', $toAddresses) ?: '(Tanpa Penerima)',
+                        'cc_email'    => !empty($ccAddresses) ? implode(', ', $ccAddresses) : null,
+                        'subject'     => EmailAttachmentController::ensureUtf8((string) $message->getSubject()) ?: '(No Subject)',
+                        'body'        => $cleanedBody !== '' ? $cleanedBody : '(Email Kosong)',
+                        'sent_at'     => $sentAt,
+                        'in_reply_to' => $inReplyTo !== '' ? $inReplyTo : null,
+                    ]);
+
+                    if ($saved) {
+                        $synced++;
+                    } else {
+                        $skipped++;
+                    }
+                } catch (\Throwable $e) {
+                    Log::error("Error syncing Sent UID [{$mailbox}]: " . $e->getMessage());
+                }
+            }
+
+            $this->info("   📊 Hasil SENT: {$synced} email keluar baru, {$skipped} sudah ada/terhubung.");
+        } catch (\Throwable $e) {
+            Log::warning("IMAP Sent folder sync failed for {$mailbox}: " . $e->getMessage());
+            $this->warn("   ⚠️ Gagal sync folder Sent [{$mailbox}]: " . Str::limit($e->getMessage(), 80));
+        }
+    }
+
+    /**
+     * Cari folder Sent pada akun IMAP (mendukung Hostinger, cPanel, Gmail nested, Outlook).
+     */
+    protected function findSentFolder($client)
+    {
+        $folders = $client->getFolders(false);
+        $flat = [];
+
+        $flatten = function ($list) use (&$flatten, &$flat) {
+            foreach ($list as $folder) {
+                $flat[] = $folder;
+                if (!empty($folder->children) && count($folder->children) > 0) {
+                    $flatten($folder->children);
+                }
+            }
+        };
+        $flatten($folders);
+
+        $exactNames = [
+            'sent',
+            'sent items',
+            'sent mail',
+            'sent messages',
+            'inbox.sent',
+            '[gmail]/sent mail',
+            'terkirim',
+            'pesan terkirim',
+        ];
+
+        foreach ($flat as $folder) {
+            $name = strtolower(trim((string) ($folder->name ?? '')));
+            $fullName = strtolower(trim((string) ($folder->full_name ?? $name)));
+
+            if (in_array($name, $exactNames, true) || in_array($fullName, $exactNames, true)) {
+                return $folder;
+            }
+
+            if (
+                str_ends_with($fullName, '/sent')
+                || str_ends_with($fullName, '.sent')
+                || str_ends_with($fullName, '/sent mail')
+                || str_ends_with($fullName, '/sent items')
+                || str_ends_with($fullName, '/sent messages')
+            ) {
+                return $folder;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Simpan satu email keluar dari IMAP Sent folder ke tabel sent_emails dengan
+     * deduplikasi terhadap UID/Message-ID maupun record yang sebelumnya dikirim via Portal.
+     *
+     * Mengembalikan SentEmail baru jika berhasil di-insert, atau null jika duplikat/terhubung.
+     */
+    public function ingestSentMessage(string $mailbox, array $payload): ?SentEmail
+    {
+        $uid = isset($payload['imap_uid']) ? (int) $payload['imap_uid'] : null;
+        $msgId = !empty($payload['message_id']) ? trim((string) $payload['message_id']) : null;
+        $sentAt = $payload['sent_at'] instanceof Carbon
+            ? $payload['sent_at']
+            : Carbon::parse($payload['sent_at'] ?? now());
+        $subject = trim((string) ($payload['subject'] ?? '(No Subject)'));
+        $toEmail = trim((string) ($payload['to_email'] ?? ''));
+
+        // 1. Cek duplikat pasti via (mailbox, imap_uid) atau (mailbox, message_id)
+        $alreadyExists = SentEmail::where('mailbox', $mailbox)
+            ->where(function ($q) use ($uid, $msgId) {
+                if ($uid) {
+                    $q->where('imap_uid', $uid);
+                }
+                if ($msgId) {
+                    $uid ? $q->orWhere('message_id', $msgId) : $q->where('message_id', $msgId);
+                }
+            })
+            ->exists();
+
+        if ($alreadyExists) {
+            return null;
+        }
+
+        // 2. Cek apakah email ini sebenarnya dikirim lewat Portal M2B (dalam rentang ±15 menit)
+        $primaryRecipient = strtolower(trim(explode(',', $toEmail)[0] ?? ''));
+        if ($primaryRecipient !== '') {
+            $portalMatch = SentEmail::where('mailbox', $mailbox)
+                ->where('source', SentEmail::SOURCE_PORTAL)
+                ->whereNull('imap_uid')
+                ->where('subject', $subject)
+                ->whereRaw('LOWER(to_email) LIKE ?', ['%' . $primaryRecipient . '%'])
+                ->whereBetween('created_at', [
+                    $sentAt->copy()->subMinutes(15),
+                    $sentAt->copy()->addMinutes(15),
+                ])
+                ->first();
+
+            if ($portalMatch) {
+                $portalMatch->update([
+                    'imap_uid'   => $uid,
+                    'message_id' => $msgId ?? $portalMatch->message_id,
+                    'from_email' => $portalMatch->from_email ?: ($payload['from_email'] ?? null),
+                    'sent_at'    => $portalMatch->sent_at ?? $sentAt,
+                ]);
+                return null;
+            }
+        }
+
+        // 3. Simpan sebagai email keluar dari luar portal (Webmail / Browser / Gmail / HP)
+        $fromName = !empty($payload['from_name'])
+            ? EmailAttachmentController::ensureUtf8((string) $payload['from_name'])
+            : null;
+        $displaySender = $fromName && $fromName !== ($payload['from_email'] ?? '')
+            ? "{$fromName} (Webmail/Browser)"
+            : 'Webmail / Browser';
+
+        $sentEmail = SentEmail::create([
+            'mailbox'    => $mailbox,
+            'source'     => SentEmail::SOURCE_EXTERNAL,
+            'imap_uid'   => $uid,
+            'message_id' => $msgId,
+            'from_email' => $payload['from_email'] ?? null,
+            'to_email'   => Str::limit($toEmail ?: '(Tanpa Penerima)', 255, ''),
+            'cc_email'   => !empty($payload['cc_email']) ? Str::limit((string) $payload['cc_email'], 255, '') : null,
+            'subject'    => Str::limit($subject, 255, ''),
+            'body'       => (string) ($payload['body'] ?? '(Email Kosong)'),
+            'user_id'    => null,
+            'user_name'  => Str::limit($displaySender, 255, ''),
+            'sent_at'    => $sentAt,
+        ]);
+
+        // 4. Tandai email masuk terkait di Inbox sebagai sudah dibalas (jika balasan dari Webmail)
+        $this->markRepliedInboxEmail($mailbox, $payload['in_reply_to'] ?? null, $subject, $primaryRecipient, $sentAt);
+
+        return $sentEmail;
+    }
+
+    /**
+     * Jika email keluar via Webmail adalah balasan (memiliki In-Reply-To atau subjek "Re: ..."),
+     * tandai email masuk yang sesuai di tabel `emails` sebagai sudah dibalas.
+     */
+    protected function markRepliedInboxEmail(
+        string $mailbox,
+        ?string $inReplyTo,
+        string $subject,
+        string $primaryRecipient,
+        Carbon $sentAt
+    ): void {
+        if (!empty($inReplyTo)) {
+            $updated = DB::table('emails')
+                ->where('mailbox', $mailbox)
+                ->where('message_id', $inReplyTo)
+                ->whereNull('replied_at')
+                ->update(['replied_at' => $sentAt]);
+
+            if ($updated > 0) {
+                return;
+            }
+        }
+
+        if ($primaryRecipient !== '' && preg_match('/^(re|fwd|fw)\s*:/i', $subject)) {
+            $cleanSubject = trim((string) preg_replace('/^((re|fwd|fw)\s*:\s*)+/i', '', $subject));
+            if ($cleanSubject !== '') {
+                DB::table('emails')
+                    ->where('mailbox', $mailbox)
+                    ->whereRaw('LOWER(from_email) = ?', [$primaryRecipient])
+                    ->where('subject', $cleanSubject)
+                    ->whereNull('replied_at')
+                    ->orderByDesc('email_date')
+                    ->limit(1)
+                    ->update(['replied_at' => $sentAt]);
+            }
         }
     }
 }
