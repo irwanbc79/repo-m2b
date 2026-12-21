@@ -1,6 +1,4 @@
 <div class="p-6">
-    @includeIf('partials.email-tabs')
-
     <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
         <div>
             <h1 class="text-2xl font-bold text-gray-800">📤 Email Terkirim</h1>

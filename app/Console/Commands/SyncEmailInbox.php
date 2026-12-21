@@ -253,19 +253,8 @@ class SyncEmailInbox extends Command
                         $fromEmail = $fromList[0]->mail ?? (config("imap.accounts.{$mailbox}.username") ?: "unknown@m2b.co.id");
                         $fromName = $fromList[0]->personal ?? null;
 
-                        $toAddresses = [];
-                        foreach ($message->getTo() ?? [] as $addr) {
-                            if (!empty($addr->mail)) {
-                                $toAddresses[] = $addr->mail;
-                            }
-                        }
-
-                        $ccAddresses = [];
-                        foreach ($message->getCc() ?? [] as $addr) {
-                            if (!empty($addr->mail)) {
-                                $ccAddresses[] = $addr->mail;
-                            }
-                        }
+                        $toAddresses = $this->extractEmailAddresses($message->getTo());
+                        $ccAddresses = $this->extractEmailAddresses($message->getCc());
 
                         $dateObj = $message->getDate();
                         $sentAt = $dateObj instanceof Carbon ? $dateObj : Carbon::parse($dateObj->first());
@@ -389,7 +378,7 @@ class SyncEmailInbox extends Command
         $toEmail = trim((string) ($payload['to_email'] ?? ''));
 
         // 1. Cek duplikat pasti via (mailbox, imap_uid) atau (mailbox, message_id)
-        $alreadyExists = SentEmail::where('mailbox', $mailbox)
+        $existing = SentEmail::where('mailbox', $mailbox)
             ->where(function ($q) use ($uid, $msgId) {
                 if ($uid) {
                     $q->where('imap_uid', $uid);
@@ -398,9 +387,19 @@ class SyncEmailInbox extends Command
                     $uid ? $q->orWhere('message_id', $msgId) : $q->where('message_id', $msgId);
                 }
             })
-            ->exists();
+            ->first();
 
-        if ($alreadyExists) {
+        if ($existing) {
+            // Self-heal: jika sync lama sempat menyimpan '(Tanpa Penerima)', lengkapi sekarang
+            if ($existing->to_email === '(Tanpa Penerima)' && $toEmail !== '' && $toEmail !== '(Tanpa Penerima)') {
+                $existing->update([
+                    'to_email' => Str::limit($toEmail, 255, ''),
+                    'cc_email' => !empty($payload['cc_email'])
+                        ? Str::limit((string) $payload['cc_email'], 255, '')
+                        : $existing->cc_email,
+                ]);
+            }
+
             return null;
         }
 
@@ -456,6 +455,33 @@ class SyncEmailInbox extends Command
         $this->markRepliedInboxEmail($mailbox, $payload['in_reply_to'] ?? null, $subject, $primaryRecipient, $sentAt);
 
         return $sentEmail;
+    }
+
+    /**
+     * Ekstrak daftar alamat email dari Webklex\PHPIMAP\Attribute (getTo/getCc) maupun array biasa.
+     */
+    protected function extractEmailAddresses($attribute): array
+    {
+        if (empty($attribute)) {
+            return [];
+        }
+
+        $items = is_object($attribute) && method_exists($attribute, 'toArray')
+            ? $attribute->toArray()
+            : (is_array($attribute) ? $attribute : [$attribute]);
+
+        $addresses = [];
+        foreach ($items as $addr) {
+            if (is_object($addr) && !empty($addr->mail)) {
+                $addresses[] = trim((string) $addr->mail);
+            } elseif (is_array($addr) && !empty($addr['mail'])) {
+                $addresses[] = trim((string) $addr['mail']);
+            } elseif (is_string($addr) && preg_match('/[A-Z0-9._%+\-]+@[A-Z0-9.\-]+\.[A-Z]{2,}/i', $addr, $m)) {
+                $addresses[] = $m[0];
+            }
+        }
+
+        return array_values(array_unique(array_filter($addresses)));
     }
 
     /**

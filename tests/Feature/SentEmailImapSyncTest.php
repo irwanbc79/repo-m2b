@@ -213,4 +213,39 @@ class SentEmailImapSyncTest extends TestCase
 
         $this->assertDatabaseMissing('sent_emails', ['id' => $portalMail->id]);
     }
+
+    public function test_ingest_sent_message_melengkapi_penerima_jika_sebelumnya_tanpa_penerima(): void
+    {
+        $old = SentEmail::create([
+            'mailbox'    => 'export',
+            'source'     => SentEmail::SOURCE_EXTERNAL,
+            'imap_uid'   => 999,
+            'message_id' => '<heal-999@m2b.co.id>',
+            'from_email' => 'export@m2b.co.id',
+            'to_email'   => '(Tanpa Penerima)',
+            'cc_email'   => null,
+            'subject'    => 'Re: Quote',
+            'body'       => 'Isi balasan',
+            'user_id'    => null,
+            'user_name'  => 'Webmail / Browser',
+            'sent_at'    => now(),
+        ]);
+
+        $sync = new SyncEmailInbox();
+        $result = $sync->ingestSentMessage('export', [
+            'imap_uid'   => 999,
+            'message_id' => '<heal-999@m2b.co.id>',
+            'from_email' => 'export@m2b.co.id',
+            'to_email'   => 'zzaas607@gmail.com',
+            'cc_email'   => 'sales@m2b.co.id',
+            'subject'    => 'Re: Quote',
+            'body'       => 'Isi balasan',
+            'sent_at'    => now(),
+        ]);
+
+        $this->assertNull($result);
+        $old->refresh();
+        $this->assertSame('zzaas607@gmail.com', $old->to_email);
+        $this->assertSame('sales@m2b.co.id', $old->cc_email);
+    }
 }
