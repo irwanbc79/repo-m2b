@@ -1160,23 +1160,44 @@ class EmailInbox extends Component
                     ]
                 ]);
 
-                \Mail::purge('dynamic_smtp');
+                $sendDynamic = function () use ($htmlBody, $fromEmail, $fromName, $ccEmails) {
+                    \Mail::purge('dynamic_smtp');
 
-                \Mail::mailer('dynamic_smtp')->html($htmlBody, function($message) use ($fromEmail, $fromName, $ccEmails) {
-                    $message->to($this->replyTo)
-                        ->subject($this->replySubject)
-                        ->from($fromEmail, $fromName);
-                    
-                    if (!empty($ccEmails)) {
-                        $message->cc($ccEmails);
+                    \Mail::mailer('dynamic_smtp')->html($htmlBody, function($message) use ($fromEmail, $fromName, $ccEmails) {
+                        $message->to($this->replyTo)
+                            ->subject($this->replySubject)
+                            ->from($fromEmail, $fromName);
+
+                        if (!empty($ccEmails)) {
+                            $message->cc($ccEmails);
+                        }
+
+                        $this->attachAllFiles($message);
+                    });
+                };
+
+                try {
+                    $sendDynamic();
+                } catch (\Throwable $firstAttemptError) {
+                    $errMsg = $firstAttemptError->getMessage();
+                    $isConnectTimeout = stripos($errMsg, 'Connection could not be established') !== false
+                        || stripos($errMsg, 'Connection timed out') !== false
+                        || stripos($errMsg, 'Unable to connect') !== false;
+
+                    if (!$isConnectTimeout) {
+                        throw $firstAttemptError;
                     }
-                    
-                    $this->attachAllFiles($message);
-                });
+
+                    // Koneksi TCP belum terbentuk (aman dari kirim ganda): jeda singkat lalu ulangi 1x
+                    // agar DNS round-robin dapat mencoba node SMTP lain yang sehat.
+                    \Log::warning("SMTP Dinamis connect timeout untuk {$this->activeAccount}, auto-retry 1x: {$errMsg}");
+                    usleep(500000);
+                    $sendDynamic();
+                }
 
                 $sentWithCustom = true;
                 \Log::info("Email berhasil dikirim via SMTP Dinamis: {$fromEmail}");
-            } catch (\Exception $e) {
+            } catch (\Throwable $e) {
                 $dynamicSmtpError = $e;
                 \Log::warning("Gagal mengirim menggunakan SMTP Dinamis untuk {$this->activeAccount}: " . $e->getMessage());
             }
