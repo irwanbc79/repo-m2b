@@ -907,13 +907,47 @@ class EmailInbox extends Component
         $this->templateLang = $this->templateLang === "ID" ? "EN" : "ID";
     }
 
+    /**
+     * Tentukan default CC staf saat membuka modal Compose/Reply/Forward.
+     * Jangan auto-fill alamat login @m2b.co.id yang tidak terdaftar sebagai
+     * mailbox aktif (mis. nadila@m2b.co.id, admin@m2b.co.id) karena server
+     * SMTP Kerjamail akan menolak dengan "550 5.1.2 Mailbox does not exist".
+     */
+    protected function defaultReplyCc(): string
+    {
+        $userEmail = strtolower(trim((string) (auth()->user()->email ?? '')));
+        if ($userEmail === '') {
+            return '';
+        }
+
+        if (str_ends_with($userEmail, '@m2b.co.id')) {
+            $configuredM2b = [];
+            foreach (config('imap.accounts', []) as $acc) {
+                $u = strtolower(trim((string) ($acc['username'] ?? '')));
+                if ($u !== '' && str_ends_with($u, '@m2b.co.id')) {
+                    $configuredM2b[] = $u;
+                }
+            }
+            $mailFrom = strtolower(trim((string) config('mail.from.address', '')));
+            if ($mailFrom !== '' && str_ends_with($mailFrom, '@m2b.co.id')) {
+                $configuredM2b[] = $mailFrom;
+            }
+
+            if (!empty($configuredM2b) && !in_array($userEmail, $configuredM2b, true)) {
+                return '';
+            }
+        }
+
+        return $userEmail;
+    }
+
     public function openComposeModal()
     {
         $this->resetErrorBag();
         $this->sendError = null;
         $this->emailMode = 'compose';
         $this->replyTo = '';
-        $this->replyCc = auth()->user()->email ?? '';
+        $this->replyCc = $this->defaultReplyCc();
         $this->replySubject = '';
         $this->replyBody = '';
         $this->forwardAttachments = [];
@@ -953,7 +987,7 @@ class EmailInbox extends Component
         $this->sendError = null;
         $this->emailMode = 'reply';
         $this->replyTo = $this->selectedEmail['from'];
-        $this->replyCc = auth()->user()->email ?? '';
+        $this->replyCc = $this->defaultReplyCc();
         $this->replySubject = 'Re: ' . $this->selectedEmail['subject'];
         $this->replyBody = '';
         $this->forwardAttachments = [];
@@ -969,7 +1003,7 @@ class EmailInbox extends Component
         $this->sendError = null;
         $this->emailMode = 'forward';
         $this->replyTo = '';
-        $this->replyCc = auth()->user()->email ?? '';
+        $this->replyCc = $this->defaultReplyCc();
         $this->replySubject = 'Fwd: ' . $this->selectedEmail['subject'];
         $this->replyBody = '';
 
@@ -1300,11 +1334,13 @@ class EmailInbox extends Component
             \Log::error('Failed to send email', [
                 'error' => $e->getMessage(),
                 'to' => $this->replyTo,
+                'cc' => $this->replyCc,
                 'mailbox' => $this->activeAccount
             ]);
             $rawError = $e->getMessage();
             if (stripos($rawError, '550') !== false && stripos($rawError, 'does not exist') !== false) {
-                $friendly = "Alamat email penerima ({$this->replyTo}) ditolak server karena tidak ditemukan / tidak aktif (550 Mailbox does not exist). Periksa kembali alamat email tujuan.";
+                $ccInfo = !empty(trim((string) $this->replyCc)) ? " atau CC: {$this->replyCc}" : '';
+                $friendly = "Alamat email tujuan ({$this->replyTo}{$ccInfo}) ditolak server karena tidak ditemukan / tidak aktif (550 Mailbox does not exist). Periksa kembali alamat To dan CC.";
             } elseif (stripos($rawError, 'timed out') !== false || stripos($rawError, 'timeout') !== false) {
                 $friendly = "Koneksi ke server email (SMTP) mengalami timeout. Kemungkinan server email sedang gangguan atau lambat. Silakan coba beberapa saat lagi atau hubungi admin. Detail: {$rawError}";
             } else {

@@ -122,4 +122,34 @@ class EmailComposeTest extends TestCase
         $this->assertNotEmpty($component->get('replyBody'));
         $this->assertNotEmpty($component->get('replySubject'));
     }
+
+    public function test_non_existent_m2b_login_email_tidak_auto_fill_ke_cc()
+    {
+        config([
+            'imap.accounts.sales.username' => 'sales@m2b.co.id',
+            'imap.accounts.import.username' => 'import@m2b.co.id',
+        ]);
+
+        $nadila = User::factory()->create([
+            'name' => 'NADILA SHAMIMI',
+            'email' => 'nadila@m2b.co.id',
+            'role' => 'staff',
+        ]);
+
+        Livewire::actingAs($nadila)
+            ->test(EmailInbox::class)
+            ->call('openComposeModal')
+            ->assertSet('replyCc', '');
+
+        $nurul = User::factory()->create([
+            'name' => 'NURUL ASYIKIN',
+            'email' => 'nurul@gmail.com',
+            'role' => 'staff',
+        ]);
+
+        Livewire::actingAs($nurul)
+            ->test(EmailInbox::class)
+            ->call('openComposeModal')
+            ->assertSet('replyCc', 'nurul@gmail.com');
+    }
 }
