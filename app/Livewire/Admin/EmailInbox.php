@@ -894,8 +894,9 @@ class EmailInbox extends Component
 
         // Jika mode compose dan subjek masih kosong, otomatis berikan subjek dari nama template
         if ($this->emailMode === 'compose' && empty(trim($this->replySubject))) {
-            $cleanedName = preg_replace('/^[\p{Emoji}\p{Symbol}\s]+/u', '', $template['name'] ?? '');
-            $this->replySubject = trim($cleanedName);
+            $rawName = (string) ($template['name'] ?? '');
+            $cleanedName = preg_replace('/^[^\p{L}\p{N}]+/u', '', $rawName);
+            $this->replySubject = trim($cleanedName !== '' ? $cleanedName : $rawName);
         }
 
         $this->selectedTemplate = "";

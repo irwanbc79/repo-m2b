@@ -100,4 +100,26 @@ class EmailComposeTest extends TestCase
             ->assertHasErrors(['replyTo', 'replySubject'])
             ->assertSet('showReplyModal', true);
     }
+
+    public function test_apply_template_english_di_mode_compose_tidak_error_regex()
+    {
+        $admin = $this->admin();
+        $enKey = collect(config('email_templates.templates', []))
+            ->filter(fn ($tpl) => ($tpl['lang'] ?? '') === 'EN')
+            ->keys()
+            ->first();
+
+        $this->assertNotNull($enKey, 'Minimal harus ada 1 template EN di config/email_templates.php');
+
+        $component = Livewire::actingAs($admin)
+            ->test(EmailInbox::class)
+            ->call('openComposeModal')
+            ->call('switchTemplateLang')
+            ->set('selectedTemplate', $enKey)
+            ->call('applyTemplate')
+            ->assertHasNoErrors();
+
+        $this->assertNotEmpty($component->get('replyBody'));
+        $this->assertNotEmpty($component->get('replySubject'));
+    }
 }
