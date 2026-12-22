@@ -19,7 +19,7 @@ class EmailComposeTest extends TestCase
     {
         return User::factory()->create([
             'name' => 'Staf Operasional',
-            'email' => 'operasional@m2b.co.id',
+            'email' => 'operasional.m2b@gmail.com',
             'role' => 'admin',
         ]);
     }
@@ -34,7 +34,7 @@ class EmailComposeTest extends TestCase
             ->assertSet('showReplyModal', true)
             ->assertSet('emailMode', 'compose')
             ->assertSet('replyTo', '')
-            ->assertSet('replyCc', 'operasional@m2b.co.id')
+            ->assertSet('replyCc', 'operasional.m2b@gmail.com')
             ->assertSet('replySubject', '')
             ->assertSet('replyBody', '');
     }
