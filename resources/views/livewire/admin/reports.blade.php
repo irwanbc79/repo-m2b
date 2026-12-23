@@ -55,6 +55,7 @@
                     'customers' => ['icon' => '👥', 'label' => 'Customer'],
                     'vendors' => ['icon' => '🏭', 'label' => 'Vendor'],
                     'services' => ['icon' => '📦', 'label' => 'Layanan'],
+                    'cargo' => ['icon' => '🏷️', 'label' => 'Barang & Kemasan'],
                     'officers' => ['icon' => '👮', 'label' => 'Petugas'],
                 ];
             @endphp
@@ -122,6 +123,19 @@
                     'shipmentTypePerformance' => $shipmentTypePerformance ?? collect(),
                     'containerAnalysis' => $containerAnalysis ?? collect(),
                     'topCommodities' => $topCommodities ?? collect()
+                ])
+
+            {{-- BARANG & KEMASAN --}}
+            @elseif($activeTab === 'cargo')
+                @include('livewire.admin.reports.cargo', [
+                    'cargoSummary' => $cargoSummary ?? [],
+                    'cargoDataQuality' => $cargoDataQuality ?? [],
+                    'commodityBreakdown' => $commodityBreakdown ?? collect(),
+                    'hsChapterBreakdown' => $hsChapterBreakdown ?? collect(),
+                    'packageBreakdown' => $packageBreakdown ?? collect(),
+                    'containerModeBreakdown' => $containerModeBreakdown ?? collect(),
+                    'containerSizeCounts' => $containerSizeCounts ?? [],
+                    'cargoDrilldown' => $cargoDrilldown ?? null,
                 ])
 
             {{-- PETUGAS BEA CUKAI --}}

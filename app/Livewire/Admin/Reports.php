@@ -33,6 +33,15 @@ class Reports extends Component
     public $officerLane = ''; // '' | 'green' | 'red'
     public $selectedOfficer = '';
 
+    // Filters & drill-down khusus Tab Barang & Kemasan
+    public $cargoSearch = '';
+    public $cargoService = ''; // '' | 'import' | 'export' | 'domestic'
+    public $cargoShipmentType = ''; // '' | 'sea' | 'air' | 'land'
+    public $cargoContainerMode = ''; // '' | 'FCL' | 'LCL'
+    public $cargoLane = ''; // '' | 'green' | 'red'
+    public $selectedCargoType = ''; // '' | 'commodity' | 'package'
+    public $selectedCargoKey = '';
+
     public function canAccess(): bool
     {
         $user = auth()->user();
@@ -152,6 +161,10 @@ class Reports extends Component
     // ========== EXPORT FUNCTIONS ==========
     public function exportPDF()
     {
+        if ($this->activeTab === 'cargo') {
+            return $this->exportCargoPDF();
+        }
+
         $data = $this->getExecutiveData();
         $data['startDate'] = $this->startDate;
         $data['endDate'] = $this->endDate;
@@ -173,8 +186,37 @@ class Reports extends Component
             'customers'  => $this->exportCustomersCSV(),
             'vendors'    => $this->exportVendorsCSV(),
             'services'   => $this->exportServicesCSV(),
+            'cargo'      => $this->exportCargoCSV(),
             default      => $this->exportExecutiveCSV(),
         };
+    }
+
+    public function selectCargoDrilldown(string $type, string $key): void
+    {
+        if ($this->selectedCargoType === $type && $this->selectedCargoKey === $key) {
+            $this->selectedCargoType = '';
+            $this->selectedCargoKey = '';
+            return;
+        }
+        $this->selectedCargoType = $type;
+        $this->selectedCargoKey = $key;
+    }
+
+    public function clearCargoDrilldown(): void
+    {
+        $this->selectedCargoType = '';
+        $this->selectedCargoKey = '';
+    }
+
+    public function resetCargoFilters(): void
+    {
+        $this->cargoSearch = '';
+        $this->cargoService = '';
+        $this->cargoShipmentType = '';
+        $this->cargoContainerMode = '';
+        $this->cargoLane = '';
+        $this->selectedCargoType = '';
+        $this->selectedCargoKey = '';
     }
 
     private function exportExecutiveCSV()
@@ -231,6 +273,7 @@ class Reports extends Component
             'customers' => $this->getCustomerData(),
             'vendors' => $this->getVendorData(),
             'services' => $this->getServiceData(),
+            'cargo' => $this->getCargoData(),
             'officers' => $this->getOfficersData(),
             default => $this->getExecutiveData(),
         };
@@ -1384,5 +1427,433 @@ class Reports extends Component
 
             fclose($handle);
         }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    // ========== BARANG & KEMASAN (CARGO & PACKAGING) ==========
+
+    /**
+     * Normalisasi variasi ejaan jenis kemasan agar laporan tidak terpecah
+     * (mis. ctn/CTN/Carton/Cartons -> Carton, plt/Pallet -> Pallet).
+     */
+    public static function normalizePackageType(?string $raw): string
+    {
+        $clean = trim((string) $raw);
+        if ($clean === '') {
+            return 'Belum Diisi';
+        }
+
+        $lower = strtolower(preg_replace('/\s+/', ' ', $clean));
+
+        return match (true) {
+            in_array($lower, ['ctn', 'ctns', 'carton', 'cartons', 'karton', 'dus', 'kardus'], true) => 'Carton',
+            in_array($lower, ['plt', 'plts', 'pallet', 'pallets', 'palet'], true) => 'Pallet',
+            in_array($lower, ['pkg', 'pkgs', 'package', 'packages', 'pack', 'packs', 'koli', 'colli', 'colly'], true) => 'Package / Koli',
+            in_array($lower, ['bag', 'bags', 'karung', 'sack', 'sacks', 'jumbo bag', 'jumbobag'], true) => 'Bag / Karung',
+            in_array($lower, ['drum', 'drums', 'dr', 'barrel'], true) => 'Drum',
+            in_array($lower, ['box', 'boxes', 'bx', 'kotak'], true) => 'Box',
+            in_array($lower, ['crate', 'crates', 'wooden crate', 'peti', 'peti kayu'], true) => 'Crate / Peti',
+            in_array($lower, ['roll', 'rolls', 'gulungan'], true) => 'Roll',
+            in_array($lower, ['bale', 'bales', 'bal'], true) => 'Bale',
+            in_array($lower, ['bundle', 'bundles', 'bdl', 'ikat'], true) => 'Bundle',
+            in_array($lower, ['pcs', 'piece', 'pieces', 'unit', 'units'], true) => 'Unit / Pcs',
+            in_array($lower, ['ibc', 'ibc tank', 'tote', 'tank'], true) => 'IBC / Tank',
+            in_array($lower, ['loose', 'curah', 'bulk'], true) => 'Loose / Bulk',
+            default => ucwords($lower),
+        };
+    }
+
+    private function getCargoData(): array
+    {
+        [$startDt, $endDt] = $this->dateBounds();
+
+        $query = Shipment::with('customer')
+            ->whereNotIn('status', ['cancel', 'cancelled'])
+            ->whereBetween('created_at', [$startDt, $endDt]);
+
+        if (!empty($this->cargoService)) {
+            $query->where('service_type', $this->cargoService);
+        }
+        if (!empty($this->cargoShipmentType)) {
+            $query->where('shipment_type', $this->cargoShipmentType);
+        }
+        if (!empty($this->cargoContainerMode) && \Illuminate\Support\Facades\Schema::hasColumn('shipments', 'container_mode')) {
+            $query->where('container_mode', $this->cargoContainerMode);
+        }
+        if (!empty($this->cargoLane)) {
+            $query->where('lane_status', $this->cargoLane);
+        }
+        if (!empty(trim((string) $this->cargoSearch))) {
+            $term = '%' . trim((string) $this->cargoSearch) . '%';
+            $hasContainerInfo = \Illuminate\Support\Facades\Schema::hasColumn('shipments', 'container_info');
+            $query->where(function ($q) use ($term, $hasContainerInfo) {
+                $q->where('commodity', 'like', $term)
+                    ->orWhere('hs_code', 'like', $term)
+                    ->orWhere('package_type', 'like', $term)
+                    ->orWhere('awb_number', 'like', $term)
+                    ->orWhere('bl_number', 'like', $term)
+                    ->when($hasContainerInfo, fn ($qq) => $qq->orWhere('container_info', 'like', $term))
+                    ->orWhereHas('customer', fn ($c) => $c->where('company_name', 'like', $term));
+            });
+        }
+
+        $shipments = $query->orderByDesc('created_at')->get();
+        $shipmentIds = $shipments->pluck('id');
+
+        $revenueByShipment = $shipmentIds->isEmpty()
+            ? collect()
+            : Invoice::whereIn('shipment_id', $shipmentIds)
+                ->where('status', '!=', 'cancelled')
+                ->commercial()
+                ->selectRaw('shipment_id, SUM(grand_total) as total')
+                ->groupBy('shipment_id')
+                ->pluck('total', 'shipment_id');
+
+        $costByShipment = $shipmentIds->isEmpty()
+            ? collect()
+            : JobCost::whereIn('shipment_id', $shipmentIds)
+                ->selectRaw('shipment_id, SUM(amount) as total')
+                ->groupBy('shipment_id')
+                ->pluck('total', 'shipment_id');
+
+        $totalShipments = $shipments->count();
+        $totalPieces = (int) $shipments->sum('pieces');
+        $totalWeight = (float) $shipments->sum('weight');
+        $totalVolume = (float) $shipments->sum('volume');
+        $redCount = $shipments->where('lane_status', 'red')->count();
+        $greenCount = $shipments->where('lane_status', 'green')->count();
+        $totalRevenue = (float) $revenueByShipment->sum();
+        $totalCost = (float) $costByShipment->sum();
+
+        // Data Quality / Kelengkapan
+        $dataQuality = [
+            'missing_commodity' => $shipments->filter(fn ($s) => trim((string) $s->commodity) === '')->count(),
+            'missing_hs_code' => $shipments->filter(fn ($s) => trim((string) $s->hs_code) === '')->count(),
+            'missing_package_type' => $shipments->filter(fn ($s) => trim((string) $s->package_type) === '')->count(),
+            'missing_weight' => $shipments->filter(fn ($s) => (float) $s->weight <= 0)->count(),
+            'missing_volume' => $shipments->filter(fn ($s) => (float) $s->volume <= 0)->count(),
+        ];
+
+        // 1. Breakdown Komoditas & HS Code
+        $commodityGroups = [];
+        $hsChapterGroups = [];
+        $packageGroups = [];
+        $containerModeGroups = [];
+        $containerSizeCounts = [];
+
+        foreach ($shipments as $s) {
+            $rev = (float) ($revenueByShipment[$s->id] ?? 0);
+            $cost = (float) ($costByShipment[$s->id] ?? 0);
+            $pieces = (int) ($s->pieces ?? 0);
+            $weight = (float) ($s->weight ?? 0);
+            $volume = (float) ($s->volume ?? 0);
+            $isRed = $s->lane_status === 'red';
+            $isGreen = $s->lane_status === 'green';
+
+            // Komoditas
+            $rawCommodity = trim((string) $s->commodity);
+            $commodityLabel = $rawCommodity !== '' ? $rawCommodity : '(Komoditas Belum Diisi)';
+            $commodityKey = strtolower($commodityLabel);
+            $hsClean = trim((string) $s->hs_code);
+
+            if (!isset($commodityGroups[$commodityKey])) {
+                $commodityGroups[$commodityKey] = [
+                    'key' => $commodityKey,
+                    'commodity' => $commodityLabel,
+                    'hs_codes' => [],
+                    'shipment_count' => 0,
+                    'pieces' => 0,
+                    'weight' => 0.0,
+                    'volume' => 0.0,
+                    'red_count' => 0,
+                    'green_count' => 0,
+                    'revenue' => 0.0,
+                    'cost' => 0.0,
+                ];
+            }
+            $commodityGroups[$commodityKey]['shipment_count']++;
+            $commodityGroups[$commodityKey]['pieces'] += $pieces;
+            $commodityGroups[$commodityKey]['weight'] += $weight;
+            $commodityGroups[$commodityKey]['volume'] += $volume;
+            $commodityGroups[$commodityKey]['red_count'] += $isRed ? 1 : 0;
+            $commodityGroups[$commodityKey]['green_count'] += $isGreen ? 1 : 0;
+            $commodityGroups[$commodityKey]['revenue'] += $rev;
+            $commodityGroups[$commodityKey]['cost'] += $cost;
+            if ($hsClean !== '' && !in_array($hsClean, $commodityGroups[$commodityKey]['hs_codes'], true)) {
+                $commodityGroups[$commodityKey]['hs_codes'][] = $hsClean;
+            }
+
+            // Bab HS (2 Digit)
+            $hsDigits = preg_replace('/\D+/', '', $hsClean);
+            $chapter = strlen($hsDigits) >= 2 ? 'Bab ' . substr($hsDigits, 0, 2) : 'Tanpa HS Code';
+            if (!isset($hsChapterGroups[$chapter])) {
+                $hsChapterGroups[$chapter] = [
+                    'chapter' => $chapter,
+                    'shipment_count' => 0,
+                    'weight' => 0.0,
+                    'volume' => 0.0,
+                    'red_count' => 0,
+                    'revenue' => 0.0,
+                ];
+            }
+            $hsChapterGroups[$chapter]['shipment_count']++;
+            $hsChapterGroups[$chapter]['weight'] += $weight;
+            $hsChapterGroups[$chapter]['volume'] += $volume;
+            $hsChapterGroups[$chapter]['red_count'] += $isRed ? 1 : 0;
+            $hsChapterGroups[$chapter]['revenue'] += $rev;
+
+            // Jenis Kemasan (dinormalisasi)
+            $pkgLabel = self::normalizePackageType($s->package_type);
+            if (!isset($packageGroups[$pkgLabel])) {
+                $packageGroups[$pkgLabel] = [
+                    'key' => $pkgLabel,
+                    'package_type' => $pkgLabel,
+                    'shipment_count' => 0,
+                    'pieces' => 0,
+                    'weight' => 0.0,
+                    'volume' => 0.0,
+                    'revenue' => 0.0,
+                    'cost' => 0.0,
+                ];
+            }
+            $packageGroups[$pkgLabel]['shipment_count']++;
+            $packageGroups[$pkgLabel]['pieces'] += $pieces;
+            $packageGroups[$pkgLabel]['weight'] += $weight;
+            $packageGroups[$pkgLabel]['volume'] += $volume;
+            $packageGroups[$pkgLabel]['revenue'] += $rev;
+            $packageGroups[$pkgLabel]['cost'] += $cost;
+
+            // Moda / Container Mode
+            $modeLabel = strtoupper(trim((string) $s->container_mode));
+            if ($modeLabel === '') {
+                $modeLabel = strtoupper(trim((string) $s->shipment_type)) ?: 'LAINNYA';
+            }
+            if (!isset($containerModeGroups[$modeLabel])) {
+                $containerModeGroups[$modeLabel] = [
+                    'mode' => $modeLabel,
+                    'shipment_count' => 0,
+                    'pieces' => 0,
+                    'weight' => 0.0,
+                    'volume' => 0.0,
+                    'revenue' => 0.0,
+                ];
+            }
+            $containerModeGroups[$modeLabel]['shipment_count']++;
+            $containerModeGroups[$modeLabel]['pieces'] += $pieces;
+            $containerModeGroups[$modeLabel]['weight'] += $weight;
+            $containerModeGroups[$modeLabel]['volume'] += $volume;
+            $containerModeGroups[$modeLabel]['revenue'] += $rev;
+
+            // Ukuran Kontainer dari container_info / do_containers
+            $containerText = strtoupper(trim((string) $s->container_info));
+            if ($containerText !== '') {
+                if (preg_match_all('/(\d+)\s*[xX×]\s*(20|40|45)\s*(FT|HC|HQ|RF|OT|FR)?/i', $containerText, $matches, PREG_SET_ORDER)) {
+                    foreach ($matches as $m) {
+                        $qty = max(1, (int) $m[1]);
+                        $size = $m[2] . (empty($m[3]) ? 'ft' : strtoupper($m[3]));
+                        $containerSizeCounts[$size] = ($containerSizeCounts[$size] ?? 0) + $qty;
+                    }
+                } elseif (preg_match('/(20|40|45)\s*(FT|HC|HQ|RF)/i', $containerText, $m)) {
+                    $size = $m[1] . strtoupper($m[2]);
+                    $containerSizeCounts[$size] = ($containerSizeCounts[$size] ?? 0) + 1;
+                }
+            }
+        }
+
+        $commodityBreakdown = collect($commodityGroups)
+            ->map(function ($row) {
+                $profit = $row['revenue'] - $row['cost'];
+                $checkedLane = $row['red_count'] + $row['green_count'];
+                return array_merge($row, [
+                    'hs_display' => !empty($row['hs_codes']) ? implode(', ', array_slice($row['hs_codes'], 0, 3)) : '—',
+                    'profit' => $profit,
+                    'margin' => $row['revenue'] > 0 ? round(($profit / $row['revenue']) * 100, 1) : 0,
+                    'red_rate' => $checkedLane > 0 ? round(($row['red_count'] / $checkedLane) * 100, 1) : 0,
+                ]);
+            })
+            ->sortByDesc('shipment_count')
+            ->values();
+
+        $hsChapterBreakdown = collect($hsChapterGroups)
+            ->map(function ($row) {
+                return array_merge($row, [
+                    'red_rate' => $row['shipment_count'] > 0 ? round(($row['red_count'] / $row['shipment_count']) * 100, 1) : 0,
+                ]);
+            })
+            ->sortByDesc('shipment_count')
+            ->values();
+
+        $packageBreakdown = collect($packageGroups)
+            ->map(function ($row) use ($totalShipments) {
+                return array_merge($row, [
+                    'share_pct' => $totalShipments > 0 ? round(($row['shipment_count'] / $totalShipments) * 100, 1) : 0,
+                    'avg_weight_per_piece' => $row['pieces'] > 0 ? round($row['weight'] / $row['pieces'], 2) : 0,
+                    'profit' => $row['revenue'] - $row['cost'],
+                ]);
+            })
+            ->sortByDesc('shipment_count')
+            ->values();
+
+        $containerModeBreakdown = collect($containerModeGroups)
+            ->map(function ($row) use ($totalShipments) {
+                return array_merge($row, [
+                    'share_pct' => $totalShipments > 0 ? round(($row['shipment_count'] / $totalShipments) * 100, 1) : 0,
+                ]);
+            })
+            ->sortByDesc('shipment_count')
+            ->values();
+
+        arsort($containerSizeCounts);
+
+        // Drill-down detail shipments jika user klik salah satu komoditas / jenis kemasan
+        $cargoDrilldown = null;
+        if ($this->selectedCargoType !== '' && $this->selectedCargoKey !== '') {
+            $filtered = $shipments->filter(function ($s) {
+                if ($this->selectedCargoType === 'commodity') {
+                    $label = trim((string) $s->commodity) !== '' ? trim((string) $s->commodity) : '(Komoditas Belum Diisi)';
+                    return strtolower($label) === $this->selectedCargoKey;
+                }
+                if ($this->selectedCargoType === 'package') {
+                    return self::normalizePackageType($s->package_type) === $this->selectedCargoKey;
+                }
+                return false;
+            });
+
+            $cargoDrilldown = [
+                'type' => $this->selectedCargoType,
+                'label' => $this->selectedCargoType === 'commodity'
+                    ? ($commodityGroups[$this->selectedCargoKey]['commodity'] ?? $this->selectedCargoKey)
+                    : $this->selectedCargoKey,
+                'shipments' => $filtered->map(function ($s) use ($revenueByShipment, $costByShipment) {
+                    $rev = (float) ($revenueByShipment[$s->id] ?? 0);
+                    $cost = (float) ($costByShipment[$s->id] ?? 0);
+                    return [
+                        'id' => $s->id,
+                        'ref' => $s->awb_number ?: ($s->bl_number ?: '#' . $s->id),
+                        'customer' => $s->customer->company_name ?? '—',
+                        'service_type' => strtoupper((string) $s->service_type),
+                        'route' => trim(($s->origin ?: '?') . ' → ' . ($s->destination ?: '?')),
+                        'commodity' => $s->commodity ?: '—',
+                        'hs_code' => $s->hs_code ?: '—',
+                        'package_type' => self::normalizePackageType($s->package_type),
+                        'pieces' => (int) ($s->pieces ?? 0),
+                        'weight' => (float) ($s->weight ?? 0),
+                        'volume' => (float) ($s->volume ?? 0),
+                        'lane_status' => $s->lane_status,
+                        'revenue' => $rev,
+                        'profit' => $rev - $cost,
+                        'date' => $s->created_at ? $s->created_at->format('d M Y') : '—',
+                    ];
+                })->values(),
+            ];
+        }
+
+        $uniqueCommodities = $shipments->pluck('commodity')->map(fn ($v) => strtolower(trim((string) $v)))->filter()->unique()->count();
+        $uniqueHsCodes = $shipments->pluck('hs_code')->map(fn ($v) => trim((string) $v))->filter()->unique()->count();
+        $checkedLaneTotal = $redCount + $greenCount;
+
+        return [
+            'cargoSummary' => [
+                'total_shipments' => $totalShipments,
+                'total_pieces' => $totalPieces,
+                'avg_pieces' => $totalShipments > 0 ? round($totalPieces / $totalShipments, 1) : 0,
+                'total_weight_kg' => round($totalWeight, 2),
+                'total_weight_ton' => round($totalWeight / 1000, 2),
+                'total_volume_cbm' => round($totalVolume, 2),
+                'cargo_density' => $totalVolume > 0 ? round($totalWeight / $totalVolume, 1) : 0,
+                'unique_commodities' => $uniqueCommodities,
+                'unique_hs_codes' => $uniqueHsCodes,
+                'red_count' => $redCount,
+                'green_count' => $greenCount,
+                'red_rate' => $checkedLaneTotal > 0 ? round(($redCount / $checkedLaneTotal) * 100, 1) : 0,
+                'total_revenue' => $totalRevenue,
+                'total_profit' => $totalRevenue - $totalCost,
+            ],
+            'cargoDataQuality' => $dataQuality,
+            'commodityBreakdown' => $commodityBreakdown,
+            'hsChapterBreakdown' => $hsChapterBreakdown,
+            'packageBreakdown' => $packageBreakdown,
+            'containerModeBreakdown' => $containerModeBreakdown,
+            'containerSizeCounts' => $containerSizeCounts,
+            'cargoDrilldown' => $cargoDrilldown,
+        ];
+    }
+
+    private function exportCargoCSV()
+    {
+        $data = $this->getCargoData();
+        $filename = 'Laporan_Barang_Kemasan_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+
+            fputcsv($handle, ['Laporan Barang & Kemasan - Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+
+            $s = $data['cargoSummary'];
+            fputcsv($handle, ['RINGKASAN']);
+            fputcsv($handle, ['Total Shipment', $s['total_shipments']]);
+            fputcsv($handle, ['Total Koli / Pieces', $s['total_pieces']]);
+            fputcsv($handle, ['Total Berat (Kg)', $s['total_weight_kg']]);
+            fputcsv($handle, ['Total Volume (CBM)', $s['total_volume_cbm']]);
+            fputcsv($handle, ['Komoditas Unik', $s['unique_commodities']]);
+            fputcsv($handle, ['HS Code Unik', $s['unique_hs_codes']]);
+            fputcsv($handle, ['Jalur Merah / Hijau', $s['red_count'] . ' / ' . $s['green_count'] . ' (' . $s['red_rate'] . '% Merah)']);
+            fputcsv($handle, []);
+
+            fputcsv($handle, ['ANALISA KOMODITAS & HS CODE']);
+            fputcsv($handle, ['Komoditas', 'HS Code', 'Shipment', 'Koli', 'Berat (Kg)', 'Volume (CBM)', 'Jalur Merah', 'Jalur Hijau', '% Merah', 'Revenue', 'Cost', 'Profit', 'Margin (%)']);
+            foreach ($data['commodityBreakdown'] as $c) {
+                fputcsv($handle, [
+                    $c['commodity'],
+                    $c['hs_display'],
+                    $c['shipment_count'],
+                    $c['pieces'],
+                    round($c['weight'], 2),
+                    round($c['volume'], 2),
+                    $c['red_count'],
+                    $c['green_count'],
+                    $c['red_rate'],
+                    $c['revenue'],
+                    $c['cost'],
+                    $c['profit'],
+                    $c['margin'],
+                ]);
+            }
+            fputcsv($handle, []);
+
+            fputcsv($handle, ['ANALISA JENIS KEMASAN']);
+            fputcsv($handle, ['Jenis Kemasan', 'Shipment', 'Porsi (%)', 'Total Koli', 'Total Berat (Kg)', 'Total Volume (CBM)', 'Rata-rata Kg/Koli', 'Revenue', 'Profit']);
+            foreach ($data['packageBreakdown'] as $p) {
+                fputcsv($handle, [
+                    $p['package_type'],
+                    $p['shipment_count'],
+                    $p['share_pct'],
+                    $p['pieces'],
+                    round($p['weight'], 2),
+                    round($p['volume'], 2),
+                    $p['avg_weight_per_piece'],
+                    $p['revenue'],
+                    $p['profit'],
+                ]);
+            }
+
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function exportCargoPDF()
+    {
+        $data = $this->getCargoData();
+        $data['startDate'] = $this->startDate;
+        $data['endDate'] = $this->endDate;
+        $data['generatedAt'] = now()->format('d/m/Y H:i');
+
+        $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('exports.report-cargo-pdf', $data);
+        $pdf->setPaper('a4', 'landscape');
+
+        $filename = 'Laporan_Barang_Kemasan_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.pdf';
+        return response()->streamDownload(fn () => print($pdf->output()), $filename);
     }
 }
