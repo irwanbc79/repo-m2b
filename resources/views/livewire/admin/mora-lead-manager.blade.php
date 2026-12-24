@@ -1,12 +1,12 @@
-<div class="space-y-6" x-data="{ showModal: @entangle('showCreateModal') }" x-on:open-wa-url.window="window.open($event.detail.url, '_blank')">
+<div class="space-y-4" x-data="{ showModal: @entangle('showCreateModal'), mobileTab: 'chat' }" x-on:open-wa-url.window="window.open($event.detail.url, '_blank')">
     @section('header', 'MORA Leads — Sales CRM')
 
     {{-- Session Flash Alert --}}
     @if (session()->has('message'))
-        <div class="p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex items-center justify-between shadow-sm animate-fade-in">
+        <div class="px-4 py-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex items-center justify-between shadow-sm">
             <div class="flex items-center gap-2.5">
-                <span class="text-xl">✅</span>
-                <span class="text-sm font-semibold">{{ session('message') }}</span>
+                <span class="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center text-xs font-bold shrink-0">✓</span>
+                <span class="text-xs font-semibold">{{ session('message') }}</span>
             </div>
             <button @click="$el.parentElement.remove()" class="text-emerald-500 hover:text-emerald-700 transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -14,10 +14,10 @@
         </div>
     @endif
     @if (session()->has('error'))
-        <div class="p-4 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center justify-between shadow-sm animate-fade-in">
+        <div class="px-4 py-3 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl flex items-center justify-between shadow-sm">
             <div class="flex items-center gap-2.5">
-                <span class="text-xl">⚠️</span>
-                <span class="text-sm font-semibold">{{ session('error') }}</span>
+                <span class="w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-xs font-bold shrink-0">!</span>
+                <span class="text-xs font-semibold">{{ session('error') }}</span>
             </div>
             <button @click="$el.parentElement.remove()" class="text-rose-500 hover:text-rose-700 transition">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
@@ -25,93 +25,92 @@
         </div>
     @endif
 
-    {{-- Premium Stats & Metrics Cards (Clickable Filter) --}}
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <button type="button" wire:click="setFilter('new')" class="text-left bg-gradient-to-br from-indigo-500 to-indigo-700 text-white rounded-2xl shadow-md p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg flex flex-col justify-between h-28 {{ $filter === 'new' ? 'ring-2 ring-indigo-300 ring-offset-2' : '' }}">
-            <div class="flex justify-between items-start w-full">
-                <span class="text-xs font-bold uppercase tracking-wider text-indigo-100">Baru (New)</span>
-                <span class="text-2xl">📥</span>
+    {{-- Executive Minimalist KPI Strip (Compact & Calm) --}}
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <button type="button" wire:click="setFilter('new')"
+            class="text-left bg-white rounded-2xl border p-3.5 shadow-sm transition hover:shadow-md flex items-center justify-between gap-3 {{ $filter === 'new' ? 'border-indigo-500 ring-2 ring-indigo-100' : 'border-slate-200' }}">
+            <div class="min-w-0">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Baru (New)</span>
+                <div class="text-2xl font-black text-slate-900 mt-0.5">{{ $totalNew }}</div>
+                <span class="text-[10px] text-indigo-600 font-semibold">Filter prospek baru</span>
             </div>
-            <div>
-                <div class="text-3xl font-black">{{ $totalNew }}</div>
-                <div class="text-[10px] text-indigo-100 font-semibold mt-0.5">Klik untuk filter lead baru</div>
-            </div>
+            <div class="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-lg shrink-0">📥</div>
         </button>
-        <button type="button" wire:click="setFilter('hot')" class="text-left bg-gradient-to-br from-rose-500 to-rose-600 text-white rounded-2xl shadow-md p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg flex flex-col justify-between h-28 {{ $filter === 'hot' ? 'ring-2 ring-rose-300 ring-offset-2' : '' }}">
-            <div class="flex justify-between items-start w-full">
-                <span class="text-xs font-bold uppercase tracking-wider text-rose-100">Hot Leads</span>
-                <span class="text-2xl">🔥</span>
+
+        <button type="button" wire:click="setFilter('hot')"
+            class="text-left bg-white rounded-2xl border p-3.5 shadow-sm transition hover:shadow-md flex items-center justify-between gap-3 {{ $filter === 'hot' ? 'border-rose-500 ring-2 ring-rose-100' : 'border-slate-200' }}">
+            <div class="min-w-0">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Hot Leads</span>
+                <div class="text-2xl font-black text-rose-600 mt-0.5">{{ $totalHot }}</div>
+                <span class="text-[10px] text-rose-500 font-semibold">Prioritas closing</span>
             </div>
-            <div>
-                <div class="text-3xl font-black">{{ $totalHot }}</div>
-                <div class="text-[10px] text-rose-100 font-semibold mt-0.5">Klik untuk filter prospek panas</div>
-            </div>
+            <div class="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center text-lg shrink-0">🔥</div>
         </button>
-        <button type="button" wire:click="setFilter('followup')" class="text-left bg-gradient-to-br from-amber-500 to-amber-600 text-white rounded-2xl shadow-md p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg flex flex-col justify-between h-28 {{ $filter === 'followup' ? 'ring-2 ring-amber-300 ring-offset-2' : '' }}">
-            <div class="flex justify-between items-start w-full">
-                <span class="text-xs font-bold uppercase tracking-wider text-amber-100">Follow-Up Pending</span>
-                <span class="text-2xl">⏰</span>
+
+        <button type="button" wire:click="setFilter('followup')"
+            class="text-left bg-white rounded-2xl border p-3.5 shadow-sm transition hover:shadow-md flex items-center justify-between gap-3 {{ $filter === 'followup' ? 'border-amber-500 ring-2 ring-amber-100' : 'border-slate-200' }}">
+            <div class="min-w-0">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Follow-Up Pending</span>
+                <div class="text-2xl font-black text-amber-600 mt-0.5">{{ $totalFollowUp }}</div>
+                <span class="text-[10px] text-amber-600 font-semibold">Jadwal aktif hari ini</span>
             </div>
-            <div>
-                <div class="text-3xl font-black">{{ $totalFollowUp }}</div>
-                <div class="text-[10px] text-amber-100 font-semibold mt-0.5">Klik untuk filter jadwal aktif</div>
-            </div>
+            <div class="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center text-lg shrink-0">⏰</div>
         </button>
-        <div class="bg-gradient-to-br from-emerald-500 to-emerald-600 text-white rounded-2xl shadow-md p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-lg flex flex-col justify-between h-28">
-            <div class="flex justify-between items-start">
-                <span class="text-xs font-bold uppercase tracking-wider text-emerald-100">Pipeline Value</span>
-                <span class="text-2xl">💰</span>
+
+        <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm flex items-center justify-between gap-3">
+            <div class="min-w-0">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Pipeline Value</span>
+                <div class="text-xl font-black text-emerald-700 mt-0.5 truncate">Rp {{ number_format($potentialPipeline, 0, ',', '.') }}</div>
+                <span class="text-[10px] text-slate-400 font-medium">Potensi transaksi aktif</span>
             </div>
-            <div>
-                <div class="text-2xl font-black">Rp {{ number_format($potentialPipeline, 0, ',', '.') }}</div>
-                <div class="text-[10px] text-emerald-100 font-semibold mt-0.5">Potensi nominal transaksi aktif</div>
-            </div>
+            <div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center text-lg shrink-0">💰</div>
         </div>
     </div>
 
-    {{-- Filter & Actions Bar --}}
-    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-4 flex flex-col gap-4">
-        <div class="flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
-            {{-- Tabs Filter --}}
-            <div class="flex gap-1.5 overflow-x-auto pb-1.5 md:pb-0 scrollbar-none flex-nowrap shrink-0">
+    {{-- Clean Single-Card Filter & Action Toolbar --}}
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+            {{-- Stage Filter Pills --}}
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 @foreach([
-                    'all' => 'Semua', 
-                    'unread' => '📩 Belum Dibaca', 
+                    'all' => 'Semua',
+                    'unread' => 'Belum Dibaca',
                     'new' => 'Baru',
-                    'contacted' => '📞 Hubungi',
+                    'contacted' => 'Hubungi',
                     'qualified' => 'Qualified',
                     'negotiating' => 'Negosiasi',
-                    'won' => 'Won Deal',
+                    'won' => 'Won',
                     'lost' => 'Lost'
                 ] as $key => $label)
                     <button wire:click="setFilter('{{ $key }}')"
-                        class="px-3 py-1.5 text-xs font-extrabold rounded-lg whitespace-nowrap transition-all duration-150 {{ $filter === $key ? 'bg-indigo-950 text-white shadow-sm' : 'bg-gray-50 text-gray-500 hover:bg-gray-100 hover:text-gray-700' }}">
+                        class="px-3 py-1.5 text-xs font-bold rounded-xl whitespace-nowrap transition {{ $filter === $key ? 'bg-slate-900 text-white shadow-sm' : 'bg-slate-100 text-slate-600 hover:bg-slate-200' }}">
                         {{ $label }}
                     </button>
                 @endforeach
             </div>
 
-            {{-- Search & Controls --}}
-            <div class="flex flex-wrap gap-2 items-center justify-end w-full md:w-auto">
-                <div class="relative w-full sm:w-52">
+            {{-- Primary Actions --}}
+            <div class="flex flex-wrap items-center gap-2">
+                <div class="relative" style="min-width: 210px;">
+                    <svg class="w-3.5 h-3.5 text-slate-400 absolute pointer-events-none" style="left: 11px; top: 50%; transform: translateY(-50%);" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                     <input wire:model.live.debounce.300ms="search"
-                        type="text" placeholder="Cari nama, perusahaan..."
-                        class="text-xs border border-gray-200 rounded-lg pl-8 pr-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                    <span class="absolute left-2.5 top-2.5 text-gray-400">🔍</span>
+                        type="text" placeholder="Cari nama, WA, perusahaan..."
+                        style="padding-left: 32px;"
+                        class="text-xs border border-slate-200 rounded-xl pr-3 py-2 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 transition">
                 </div>
 
-                <select wire:model.live="filterPic" class="text-xs border border-gray-200 rounded-lg px-2.5 py-2 bg-white text-gray-700 font-semibold">
-                    <option value="">👤 Semua PIC</option>
-                    <option value="unassigned">⚠️ Belum Ada PIC ({{ $unassignedCount }})</option>
-                    <option value="mine">🙋 Lead Saya</option>
+                <select wire:model.live="filterPic" class="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 text-slate-700 font-semibold focus:bg-white focus:outline-none">
+                    <option value="">Semua PIC</option>
+                    <option value="unassigned">Belum Ada PIC ({{ $unassignedCount }})</option>
+                    <option value="mine">Lead Saya</option>
                     @foreach($salesReps as $rep)
                         <option value="{{ $rep->id }}">{{ $rep->name }}</option>
                     @endforeach
                 </select>
 
                 @if($waDevices->isNotEmpty())
-                <select wire:model.live="filterDevice" class="text-xs border border-gray-200 rounded-lg px-2.5 py-2 bg-white text-gray-700 font-semibold">
-                    <option value="">📱 Semua Nomor WA</option>
+                <select wire:model.live="filterDevice" class="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 text-slate-700 font-semibold">
+                    <option value="">Semua Nomor WA</option>
                     @foreach($waDevices as $dev)
                         <option value="{{ $dev->id }}">{{ $dev->label }}</option>
                     @endforeach
@@ -120,555 +119,435 @@
 
                 @if($this->canManageDevices())
                 <button wire:click="openDevicesModal"
-                    class="text-xs px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold rounded-lg whitespace-nowrap transition flex items-center gap-1">
-                    📱 Perangkat WA ({{ $waDevices->count() }})
+                    class="text-xs px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold rounded-xl whitespace-nowrap transition flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full {{ $waCloudConfigured ? 'bg-emerald-500' : 'bg-amber-400' }}"></span>
+                    <span>{{ $waCloudConfigured && config('whatsapp.business_number') ? '+' . config('whatsapp.business_number') : 'Perangkat WA (' . $waDevices->count() . ')' }}</span>
                 </button>
                 @endif
 
                 <button wire:click="exportCsv"
-                    class="text-xs px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg whitespace-nowrap transition flex items-center gap-1.5">
-                    📥 Export CSV
+                    class="text-xs px-3 py-2 bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 font-bold rounded-xl whitespace-nowrap transition">
+                    Export CSV
                 </button>
 
                 <button wire:click="openCreateModal"
-                    class="text-xs px-3 py-2 bg-indigo-950 hover:bg-indigo-900 text-white font-bold rounded-lg whitespace-nowrap transition flex items-center gap-1">
-                    ➕ Tambah Lead
+                    class="text-xs px-3.5 py-2 bg-slate-900 hover:bg-slate-800 text-white font-bold rounded-xl whitespace-nowrap transition shadow-sm">
+                    + Tambah Lead
                 </button>
             </div>
         </div>
     </div>
 
-    {{-- Main Split-Screen CRM Layout --}}
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {{-- Left: Lead List --}}
-        <div class="lg:col-span-7 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col h-[650px]">
-            <div class="p-4 bg-gray-50 border-b border-gray-100 flex justify-between items-center gap-2 shrink-0 flex-wrap">
-                <div class="flex items-center gap-2">
-                    <span class="text-xs font-bold text-gray-700 uppercase tracking-wide">Daftar Leads</span>
+    {{-- Main 3-Column WhatsApp CRM Workspace --}}
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12" style="height: calc(100vh - 255px); min-height: 600px;">
+
+        {{-- COLUMN 1 (4/12): Compact Conversation & Lead List --}}
+        <div class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-hidden bg-white">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Percakapan</span>
                     @if($waCloudConfigured)
-                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">🟢 WA Cloud API 2-Arah</span>
-                    @else
-                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200" title="Isi WHATSAPP_CLOUD_ENABLED=true & token Meta di .env untuk sync 2-arah otomatis">🟡 Siap Sambung Meta WA API</span>
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Live 2-Arah</span>
                     @endif
                 </div>
                 @if($totalUnread > 0)
                     <button wire:click="markAllRead" wire:confirm="Tandai semua lead sebagai sudah dibaca?"
-                        class="text-[10px] text-indigo-600 hover:text-indigo-800 font-bold transition">
+                        class="text-[11px] text-indigo-600 hover:text-indigo-800 font-bold transition shrink-0">
                         ✓ Baca Semua
                     </button>
                 @endif
             </div>
 
-            <div class="flex-1 overflow-y-auto divide-y divide-gray-100">
+            <div class="flex-1 overflow-y-auto divide-y divide-slate-100">
                 @if($leads->isEmpty())
-                    <div class="py-24 text-center text-gray-400">
-                        <div class="text-5xl mb-3">🤖</div>
-                        <p class="font-bold text-gray-500">Tidak ada lead ditemukan</p>
-                        <p class="text-xs mt-1">Ganti filter atau cari kata kunci lain</p>
+                    <div class="py-20 px-6 text-center text-slate-400">
+                        <div class="text-4xl mb-2">💬</div>
+                        <p class="font-bold text-slate-600 text-sm">Tidak ada percakapan</p>
+                        <p class="text-xs mt-1">Ubah filter atau kata kunci pencarian.</p>
                     </div>
                 @else
                     @foreach($leads as $lead)
-                        <div wire:click="selectLead({{ $lead->id }})"
-                            class="p-4 hover:bg-slate-50 cursor-pointer transition duration-150 flex flex-col gap-2 relative {{ $selectedLeadId === $lead->id ? 'bg-indigo-50/40 border-l-4 border-indigo-600' : '' }} {{ $lead->isUnread() ? 'bg-blue-50/20' : '' }}">
-                            
-                            {{-- Row 1: Badges & Time --}}
-                            <div class="flex items-center justify-between">
-                                <div class="flex gap-1.5 items-center">
-                                    {{-- Score Badge --}}
-                                    @if($lead->score === 'hot')
-                                        <span class="text-xs bg-red-100 text-red-700 font-extrabold px-1.5 py-0.5 rounded">🔥 HOT</span>
-                                    @elseif($lead->score === 'warm')
-                                        <span class="text-xs bg-amber-100 text-amber-700 font-extrabold px-1.5 py-0.5 rounded">⚡ WARM</span>
-                                    @else
-                                        <span class="text-xs bg-slate-100 text-slate-500 font-bold px-1.5 py-0.5 rounded">COLD</span>
-                                    @endif
-
-                                    {{-- Service Badge --}}
-                                    @if($lead->serviceLabel())
-                                        <span class="text-[10px] bg-indigo-50 text-indigo-700 font-bold px-2 py-0.5 rounded-full">{{ $lead->serviceLabel() }}</span>
-                                    @endif
-
-                                    {{-- Source Badge --}}
-                                    @if($lead->source === 'whatsapp_direct')
-                                        <span class="text-[10px] bg-emerald-50 text-emerald-700 font-bold px-2 py-0.5 rounded-full border border-emerald-200">💬 WA Masuk</span>
-                                    @elseif($lead->source === 'mora_chat')
-                                        <span class="text-[10px] bg-cyan-50 text-cyan-600 font-bold px-2 py-0.5 rounded-full">🤖 MORA Chat</span>
-                                    @elseif($lead->source === 'manual')
-                                        <span class="text-[10px] bg-purple-50 text-purple-600 font-bold px-2 py-0.5 rounded-full">👤 Manual</span>
-                                    @elseif($lead->source === 'cs_form_whatsapp')
-                                        <span class="text-[10px] bg-green-50 text-green-600 font-bold px-2 py-0.5 rounded-full">🟢 CS WhatsApp</span>
-                                    @elseif($lead->source === 'cs_form_telegram')
-                                        <span class="text-[10px] bg-sky-50 text-sky-600 font-bold px-2 py-0.5 rounded-full">🔵 CS Telegram</span>
-                                    @elseif($lead->source === 'portal_signup')
-                                        <span class="text-[10px] bg-indigo-50 text-indigo-600 font-bold px-2 py-0.5 rounded-full">🌐 Portal Signup</span>
-                                    @else
-                                        <span class="text-[10px] bg-slate-50 text-slate-600 font-bold px-2 py-0.5 rounded-full">📋 Form</span>
-                                    @endif
-
-                                    {{-- Unread dot --}}
-                                    @if($lead->isUnread())
-                                        <span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" title="Unread Lead"></span>
-                                    @endif
+                        @php
+                            $isSelected = $selectedLeadId === $lead->id;
+                            $initials = strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $lead->name ?: 'WA'), 0, 2));
+                            $stageColors = [
+                                'new' => 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                                'contacted' => 'bg-amber-50 text-amber-700 border-amber-200',
+                                'qualified' => 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                                'negotiating' => 'bg-purple-50 text-purple-700 border-purple-200',
+                                'won' => 'bg-green-100 text-green-800 border-green-300',
+                                'lost' => 'bg-rose-50 text-rose-700 border-rose-200',
+                            ];
+                            $stageColor = $stageColors[$lead->status] ?? 'bg-slate-100 text-slate-600 border-slate-200';
+                        @endphp
+                        <div wire:key="lead-row-{{ $lead->id }}" wire:click="selectLead({{ $lead->id }})"
+                            class="px-3.5 py-3 cursor-pointer transition flex items-start gap-3 border-l-4 {{ $isSelected ? 'bg-indigo-50/70 border-l-indigo-600' : ($lead->isUnread() ? 'bg-blue-50/30 border-l-blue-400 hover:bg-slate-50' : 'bg-white border-l-transparent hover:bg-slate-50') }}">
+                            {{-- Avatar --}}
+                            <div class="relative shrink-0 mt-0.5">
+                                <div class="w-10 h-10 rounded-full flex items-center justify-center text-xs font-extrabold {{ $lead->source === 'whatsapp_direct' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-700' }}">
+                                    {{ $initials }}
                                 </div>
-                                <span class="text-[10px] text-gray-400 font-medium">{{ $lead->created_at->diffForHumans() }}</span>
-                            </div>
-
-                            {{-- Row 2: Client Info & Deal Value --}}
-                            <div class="flex justify-between items-start gap-4">
-                                <div>
-                                    <h4 class="font-bold text-gray-900 text-sm leading-tight">{{ $lead->name }}</h4>
-                                    @if($lead->company)
-                                        <p class="text-xs text-gray-500 mt-0.5">{{ $lead->company }}</p>
-                                    @endif
-                                </div>
-                                @if($lead->deal_value)
-                                    <span class="text-xs font-black text-slate-800 whitespace-nowrap bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded-lg border border-emerald-100">
-                                        Rp {{ number_format($lead->deal_value, 0, ',', '.') }}
-                                    </span>
+                                @if($lead->isUnread())
+                                    <span class="w-2.5 h-2.5 rounded-full bg-blue-600 ring-2 ring-white absolute -top-0.5 -right-0.5"></span>
                                 @endif
                             </div>
 
-                            {{-- Row 3: Summary Snippet --}}
-                            @if($lead->summary)
-                                <p class="text-xs text-gray-500 leading-snug line-clamp-1 mt-0.5">{{ $lead->summary }}</p>
-                            @endif
-
-                            {{-- Row 4: Status Indicator, PIC, Device, & SLA --}}
-                            <div class="flex flex-wrap justify-between items-center gap-2 mt-1 text-[10px] text-gray-400">
-                                <div class="flex flex-wrap items-center gap-1.5">
-                                    <span>📞 {{ $lead->phone }}</span>
-                                    @if($lead->assignee)
-                                        <span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold border border-indigo-100">👤 {{ $lead->assignee->name }}</span>
-                                    @else
-                                        <span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 font-bold border border-amber-200">⚠️ Belum Ada PIC</span>
-                                    @endif
-                                    @if($lead->waDevice)
-                                        <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold border border-emerald-100">📱 {{ $lead->waDevice->label }}</span>
-                                    @endif
-                                    @if(($lead->wa_messages_count ?? 0) > 0)
-                                        <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-bold">💬 {{ $lead->wa_messages_count }}</span>
-                                    @endif
-                                    @if($lead->isSlaOverdue())
-                                        <span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-extrabold border border-rose-200">🔴 &gt;24j belum direspons</span>
-                                    @endif
+                            {{-- Content --}}
+                            <div class="flex-1 min-w-0">
+                                <div class="flex items-center justify-between gap-2">
+                                    <h4 class="text-xs truncate {{ $lead->isUnread() ? 'font-black text-slate-900' : 'font-bold text-slate-800' }}">
+                                        {{ $lead->name }}
+                                    </h4>
+                                    <span class="text-[10px] text-slate-400 shrink-0">{{ ($lead->last_wa_message_at ?? $lead->created_at)->diffForHumans(null, true, true) }}</span>
                                 </div>
-                                
-                                {{-- Stage Badge --}}
-                                @php
-                                    $stageColors = [
-                                        'new' => 'bg-indigo-100 text-indigo-800',
-                                        'contacted' => 'bg-amber-100 text-amber-800',
-                                        'qualified' => 'bg-emerald-100 text-emerald-800',
-                                        'negotiating' => 'bg-purple-100 text-purple-800',
-                                        'won' => 'bg-green-100 text-green-800 border border-green-200',
-                                        'lost' => 'bg-rose-100 text-rose-800',
-                                    ];
-                                    $stageColor = $stageColors[$lead->status] ?? 'bg-slate-100 text-slate-600';
-                                @endphp
-                                <span class="font-extrabold px-2 py-0.5 rounded-full {{ $stageColor }}">
-                                    {{ $lead->stageLabel() }}
-                                </span>
+
+                                @if($lead->summary)
+                                    <p class="text-[11px] text-slate-500 truncate mt-0.5">{{ $lead->summary }}</p>
+                                @elseif($lead->company)
+                                    <p class="text-[11px] text-slate-500 truncate mt-0.5">{{ $lead->company }}</p>
+                                @endif
+
+                                <div class="flex flex-wrap items-center justify-between gap-1.5 mt-1.5">
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        @if($lead->assignee)
+                                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">{{ \Illuminate\Support\Str::words($lead->assignee->name, 1, '') }}</span>
+                                        @else
+                                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800">Belum Ada PIC</span>
+                                        @endif
+
+                                        @if($lead->score === 'hot')
+                                            <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">🔥 HOT</span>
+                                        @endif
+
+                                        @if(($lead->wa_messages_count ?? 0) > 0)
+                                            <span class="text-[9px] font-bold text-slate-400">💬 {{ $lead->wa_messages_count }}</span>
+                                        @endif
+
+                                        @if($lead->isSlaOverdue())
+                                            <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-rose-50 text-rose-600">&gt;24j</span>
+                                        @endif
+                                    </div>
+
+                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded border {{ $stageColor }}">
+                                        {{ $lead->stageLabel() }}
+                                    </span>
+                                </div>
                             </div>
                         </div>
                     @endforeach
                 @endif
             </div>
 
-            <div class="p-3 bg-gray-50 border-t border-gray-100 shrink-0">
+            <div class="px-3 py-2 bg-slate-50 border-t border-slate-200 shrink-0">
                 {{ $leads->links() }}
             </div>
         </div>
 
-        {{-- Right: CRM Lead Details / Executive Monitor --}}
-        <div class="lg:col-span-5 bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden flex flex-col h-[650px]">
+        {{-- COLUMN 2 & 3 (8/12): Live WhatsApp Chat + CRM Sidebar --}}
+        <div class="lg:col-span-8 flex flex-col overflow-hidden bg-slate-50">
             @if(!$selectedLead)
-                <div class="flex-1 overflow-y-auto p-5 space-y-5">
-                    <div class="bg-slate-900 text-white rounded-xl p-4">
-                        <p class="text-[10px] font-black uppercase tracking-wider text-emerald-300">📡 Executive Monitor — MORA Leads &amp; WA</p>
-                        <h3 class="font-black text-base mt-1">Ringkasan Antrean &amp; Perangkat WA</h3>
-                        <p class="text-[11px] text-slate-300 mt-0.5">Klik salah satu lead di kiri untuk membuka percakapan &amp; pipeline CRM.</p>
+                {{-- Empty State / Executive Monitor --}}
+                <div class="flex-1 overflow-y-auto p-6 flex flex-col justify-center max-w-2xl mx-auto w-full space-y-5">
+                    <div class="bg-slate-900 text-white rounded-2xl p-6 shadow-sm">
+                        <span class="text-[10px] font-bold uppercase tracking-widest text-emerald-400">M2B Sales CRM · WhatsApp Coexistence</span>
+                        <h3 class="font-black text-lg mt-1">Pilih percakapan di sebelah kiri</h3>
+                        <p class="text-xs text-slate-300 mt-1">Semua chat masuk ke nomor resmi M2B (+{{ config('whatsapp.business_number') ?: '6281263027818' }}) langsung tampil di sini dan dapat di-assign ke tim sales.</p>
 
-                        <div class="grid grid-cols-2 gap-2.5 mt-3">
-                            <button type="button" wire:click="$set('filterPic', 'unassigned')" class="text-left bg-white/10 hover:bg-white/15 rounded-lg p-2.5 transition">
+                        <div class="grid grid-cols-2 gap-3 mt-4">
+                            <button type="button" wire:click="$set('filterPic', 'unassigned')" class="text-left bg-white/10 hover:bg-white/15 rounded-xl p-3 transition">
                                 <span class="text-[10px] text-amber-300 font-bold uppercase block">Belum Ada PIC</span>
-                                <span class="text-xl font-black text-white">{{ $unassignedCount }}</span>
+                                <span class="text-2xl font-black text-white">{{ $unassignedCount }}</span>
                             </button>
-                            <button type="button" wire:click="setFilter('new')" class="text-left bg-white/10 hover:bg-white/15 rounded-lg p-2.5 transition">
+                            <button type="button" wire:click="setFilter('new')" class="text-left bg-white/10 hover:bg-white/15 rounded-xl p-3 transition">
                                 <span class="text-[10px] text-rose-300 font-bold uppercase block">&gt;24 Jam Belum Respon</span>
-                                <span class="text-xl font-black text-white">{{ $overdueCount }}</span>
+                                <span class="text-2xl font-black text-white">{{ $overdueCount }}</span>
                             </button>
                         </div>
                     </div>
 
-                    {{-- Monitor Perangkat WA Coexistence (Batas Aktif 13 Hari) --}}
-                    <div class="border border-slate-200 rounded-xl overflow-hidden">
-                        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
-                            <div>
-                                <p class="text-xs font-black text-slate-800">📱 Status Perangkat WA (Coexistence)</p>
-                                <p class="text-[10px] text-slate-500">Pantau aturan aktif 13 hari Meta (1 Kantor + 7 Marketing)</p>
-                            </div>
+                    @if($waDevices->isNotEmpty())
+                    <div class="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                        <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                            <p class="text-xs font-bold text-slate-800">📱 Status Perangkat WA Terdaftar</p>
                             @if($this->canManageDevices())
-                                <button type="button" wire:click="openDevicesModal" class="text-[11px] font-bold bg-indigo-950 hover:bg-indigo-900 text-white px-2.5 py-1.5 rounded-lg transition shrink-0">
-                                    ⚙️ Kelola
-                                </button>
+                                <button type="button" wire:click="openDevicesModal" class="text-[11px] font-bold text-indigo-700 hover:underline">Kelola</button>
                             @endif
                         </div>
-
-                        <div class="divide-y divide-slate-100 max-h-72 overflow-y-auto">
-                            @forelse($waDevices as $dev)
+                        <div class="divide-y divide-slate-100">
+                            @foreach($waDevices as $dev)
                                 @php $health = $dev->coexistenceHealth(); @endphp
-                                <div class="px-4 py-2.5 flex items-center justify-between gap-2">
-                                    <div class="min-w-0">
-                                        <div class="flex items-center gap-1.5">
-                                            <span class="text-xs font-bold text-slate-800 truncate">{{ $dev->label }}</span>
-                                            @if($dev->is_primary)
-                                                <span class="text-[9px] font-black px-1.5 py-0.5 rounded bg-blue-100 text-blue-700">UTAMA</span>
-                                            @endif
-                                        </div>
-                                        <p class="text-[10px] text-slate-400 font-mono truncate">+{{ $dev->phone_number }} {{ $dev->user ? '· ' . $dev->user->name : '· Kantor' }}</p>
+                                <div class="px-4 py-2.5 flex items-center justify-between text-xs">
+                                    <div>
+                                        <span class="font-bold text-slate-800">{{ $dev->label }}</span>
+                                        <span class="text-slate-400 font-mono text-[11px] ml-1.5">+{{ $dev->phone_number }}</span>
                                     </div>
-                                    <div class="shrink-0 text-right">
-                                        @if(!$dev->is_active)
-                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">Nonaktif</span>
-                                        @elseif($health === 'healthy')
-                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700">🟢 Aktif ({{ $dev->daysSinceLastSync() }}h lalu)</span>
-                                        @elseif($health === 'warning')
-                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">🟡 {{ $dev->daysSinceLastSync() }}h — Buka WA HP!</span>
-                                        @elseif($health === 'critical')
-                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">🔴 ≥13h — Cek Koneksi</span>
-                                        @else
-                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700">⏳ Menunggu Sync</span>
-                                        @endif
-                                    </div>
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full {{ $health === 'healthy' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-600' }}">
+                                        {{ $health === 'healthy' ? 'Aktif' : 'Menunggu Sync' }}
+                                    </span>
                                 </div>
-                            @empty
-                                <div class="p-5 text-center space-y-2">
-                                    <p class="text-xs text-slate-500">Belum ada nomor WA terdaftar di Portal M2B.</p>
-                                    <p class="text-[11px] text-slate-400">Setelah verifikasi Meta Business selesai, daftarkan 1 WA Utama + 7 WA Marketing di sini agar semua chat &amp; echo otomatis masuk.</p>
-                                    @if($this->canManageDevices())
-                                        <button type="button" wire:click="openDevicesModal" class="mt-1 inline-flex items-center gap-1 text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg transition">
-                                            ➕ Daftarkan Nomor WA
-                                        </button>
-                                    @endif
-                                </div>
-                            @endforelse
-                        </div>
-                    </div>
-                </div>
-            @else
-                {{-- Detail Header --}}
-                <div class="p-4 bg-indigo-950 text-white flex justify-between items-center shrink-0">
-                    <div>
-                        <h3 class="font-black text-sm">{{ $selectedLead->name }}</h3>
-                        <p class="text-[10px] text-indigo-200">{{ $selectedLead->company ?? 'No Company' }}</p>
-                    </div>
-                    <button wire:click="closeDetail" class="text-indigo-300 hover:text-white transition">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
-                    </button>
-                </div>
-
-                {{-- Detail Body (Scrollable) --}}
-                <div class="flex-1 overflow-y-auto p-4 space-y-5">
-                    
-                    {{-- Contact Info Panel --}}
-                    <div class="bg-gray-50 rounded-xl p-3 border border-gray-100 flex flex-col gap-2">
-                        <div class="grid grid-cols-2 gap-2 text-xs">
-                            <div>
-                                <span class="text-gray-400 block text-[9px] uppercase font-bold">Telepon</span>
-                                <span class="font-bold text-gray-800">{{ $selectedLead->phone }}</span>
-                            </div>
-                            <div>
-                                <span class="text-gray-400 block text-[9px] uppercase font-bold">Email</span>
-                                <span class="font-bold text-gray-800 truncate block">{{ $selectedLead->email ?? '-' }}</span>
-                            </div>
-                            <div>
-                                <span class="text-gray-400 block text-[9px] uppercase font-bold">Layanan Pilihan</span>
-                                <span class="font-bold text-gray-800 block">{{ $selectedLead->serviceLabel() ?? '-' }}</span>
-                            </div>
-                            <div>
-                                <span class="text-gray-400 block text-[9px] uppercase font-bold">Sumber Lead</span>
-                                <span class="font-bold text-gray-800 block capitalize">{{ $selectedLead->source === 'mora_chat' ? 'Mora Chat' : ($selectedLead->source === 'manual' ? 'Manual' : ($selectedLead->source === 'cs_form_whatsapp' ? 'CS WhatsApp' : ($selectedLead->source === 'cs_form_telegram' ? 'CS Telegram' : ($selectedLead->source === 'portal_signup' ? 'Portal Signup' : 'CS Form')))) }}</span>
-                            </div>
-                            @if($selectedLead->product_links)
-                            <div class="col-span-2 border-t border-gray-200/50 pt-2 mt-1">
-                                <span class="text-gray-400 block text-[9px] uppercase font-bold">Link Produk Supplier</span>
-                                <div class="space-y-1 mt-1">
-                                    @foreach(explode(', ', $selectedLead->product_links) as $index => $url)
-                                        <a href="{{ $url }}" target="_blank" class="text-indigo-600 hover:text-indigo-800 hover:underline font-semibold flex items-center gap-1 text-[11px] break-all leading-normal">
-                                            🔗 Link #{{ $index + 1 }}: {{ $url }}
-                                        </a>
-                                    @endforeach
-                                </div>
-                            </div>
-                            @endif
-                        </div>
-
-                        <div class="flex flex-wrap gap-2 mt-2 pt-2 border-t border-gray-200/60">
-                            @if(!$selectedLead->assigned_to)
-                                <button type="button" wire:click="claimLead({{ $selectedLead->id }})"
-                                    class="flex-1 flex items-center justify-center gap-1.5 bg-indigo-700 hover:bg-indigo-800 text-white text-xs font-bold py-2 px-3 rounded-lg transition shadow-sm">
-                                    🙋 Ambil Lead (Claim)
-                                </button>
-                            @else
-                                <span class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200">
-                                    👤 PIC: {{ $selectedLead->assignee?->name ?? 'Staf' }}
-                                    @if($sla = $selectedLead->firstResponseSlaLabel())
-                                        <span class="ml-1 text-[10px] text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">⚡ {{ $sla }}</span>
-                                    @endif
-                                </span>
-                            @endif
-                            @if($selectedLead->hasValidPhone())
-                            <a href="{{ $whatsappUrl }}" target="_blank"
-                                class="flex-1 flex items-center justify-center gap-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold py-2 px-3 rounded-lg transition shadow-sm">
-                                💬 Buka WA
-                            </a>
-                            @endif
-                            @if($selectedLead->email)
-                                <a href="mailto:{{ $selectedLead->email }}"
-                                    class="flex-1 flex items-center justify-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold py-2 px-3 rounded-lg transition border border-slate-200">
-                                    ✉️ Email
-                                </a>
-                            @endif
-                        </div>
-                    </div>
-
-                    @if($selectedLead->hasValidPhone())
-                    {{-- SHARED WHATSAPP LIVE INBOX (2-Arah Meta Cloud API & Coexistence) --}}
-                    <div wire:poll.15s class="bg-slate-50 rounded-xl border border-slate-200 overflow-hidden">
-                        <div class="px-3.5 py-2.5 bg-slate-900 text-white flex items-center justify-between gap-2">
-                            <div class="flex items-center gap-2">
-                                <span class="text-sm">💬</span>
-                                <div>
-                                    <p class="text-xs font-black tracking-wide">Shared WhatsApp Inbox</p>
-                                    <p class="text-[10px] text-slate-300">
-                                        {{ $waCloudConfigured ? 'Live 2-arah via nomor resmi M2B (Coexistence)' : 'Mode log portal + kirim via WA HP' }}
-                                    </p>
-                                </div>
-                            </div>
-                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/10 text-emerald-300">
-                                {{ $selectedLead->waMessages->count() }} pesan
-                            </span>
-                        </div>
-
-                        {{-- Chat Thread --}}
-                        <div class="p-3 space-y-2.5 max-h-60 overflow-y-auto bg-[#efeae2]/60">
-                            @forelse($selectedLead->waMessages as $msg)
-                                <div class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }}">
-                                    <div class="max-w-[85%] rounded-xl px-3 py-2 text-xs shadow-sm {{ $msg->isInbound() ? 'bg-white text-slate-800 border border-slate-200' : 'bg-emerald-700 text-white' }}">
-                                        <div class="flex items-center justify-between gap-2 mb-0.5">
-                                            <span class="text-[10px] font-bold {{ $msg->isInbound() ? 'text-indigo-700' : 'text-emerald-200' }}">
-                                                {{ $msg->isInbound() ? ($msg->sender_name ?: $selectedLead->name) : ($msg->sender?->name ?: $msg->sender_name ?: 'Tim M2B') }}
-                                            </span>
-                                            @if($msg->isFromBusinessAppEcho())
-                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-white/20 text-white">📱 HP WA M2B</span>
-                                            @elseif($msg->origin === \App\Models\WaMessage::ORIGIN_PORTAL_MANUAL)
-                                                <span class="text-[9px] font-bold px-1.5 py-0.2 rounded bg-white/20 text-emerald-100">Log Portal</span>
-                                            @endif
-                                        </div>
-                                        <p class="whitespace-pre-line leading-relaxed">{{ $msg->body }}</p>
-                                        <div class="flex items-center justify-end gap-1 mt-1 text-[9px] {{ $msg->isInbound() ? 'text-slate-400' : 'text-emerald-200' }}">
-                                            <span>{{ ($msg->wa_timestamp ?? $msg->created_at)?->format('d M H:i') }}</span>
-                                            @if(!$msg->isInbound())
-                                                <span>
-                                                    @if($msg->status === 'read') ✓✓
-                                                    @elseif($msg->status === 'delivered') ✓✓
-                                                    @elseif($msg->status === 'failed') ⚠️
-                                                    @else ✓ @endif
-                                                </span>
-                                            @endif
-                                        </div>
-                                    </div>
-                                </div>
-                            @empty
-                                <p class="text-center text-[11px] text-slate-500 py-5 italic">
-                                    Belum ada riwayat percakapan WhatsApp tercatat. Pilih template atau tulis balasan di bawah.
-                                </p>
-                            @endforelse
-                        </div>
-
-                        {{-- Reply Composer --}}
-                        <form wire:submit.prevent="sendWaReply" class="p-2.5 bg-white border-t border-slate-200 space-y-2">
-                            <div class="flex gap-1.5">
-                                <select wire:model.live="selectedTemplateKey"
-                                    class="text-[11px] border border-slate-200 rounded-lg px-2 py-1.5 flex-1 focus:outline-none bg-slate-50">
-                                    <option value="">⚡ Isi cepat dari Template...</option>
-                                    <option value="intro">👋 Perkenalan Tim M2B</option>
-                                    @if($selectedLead->source === 'portal_signup')
-                                        <option value="portal">🌐 Sambutan Daftar Portal</option>
-                                    @endif
-                                    <option value="service">📦 Tanya Detail Layanan</option>
-                                    <option value="followup">⏰ Follow-up Penawaran</option>
-                                    <option value="deal">🎉 Konfirmasi Deal</option>
-                                </select>
-                            </div>
-                            <div class="flex gap-2 items-end">
-                                <textarea wire:model="waReplyText" rows="2" placeholder="Tulis balasan WhatsApp ke {{ $selectedLead->name }}..."
-                                    class="text-xs border border-slate-200 rounded-lg p-2 flex-1 focus:outline-none focus:ring-2 focus:ring-emerald-400 resize-none"></textarea>
-                                <button type="submit" wire:loading.attr="disabled"
-                                    class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-lg transition shrink-0 disabled:opacity-50">
-                                    <span wire:loading.remove wire:target="sendWaReply">{{ $waCloudConfigured ? 'Kirim 🚀' : 'Log & WA 🚀' }}</span>
-                                    <span wire:loading wire:target="sendWaReply">...</span>
-                                </button>
-                            </div>
-                            @error('waReplyText') <p class="text-[10px] text-rose-600 font-semibold">{{ $message }}</p> @enderror
-                        </form>
-                    </div>
-                    @endif
-
-                    {{-- CRM Status & Pipeline Controller --}}
-                    <div class="space-y-2">
-                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide block">CRM Stage Pipeline</label>
-                        <div class="grid grid-cols-3 gap-1">
-                            @foreach(\App\Models\MoraLeadNotification::STAGES as $key => $label)
-                                <button wire:click="$set('leadStatus', '{{ $key }}')"
-                                    class="text-[10px] font-extrabold py-1.5 rounded-lg border transition-all duration-150 {{ $leadStatus === $key ? 'bg-indigo-950 text-white border-indigo-950 shadow-sm' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50' }}">
-                                    {{ $label }}
-                                </button>
                             @endforeach
                         </div>
                     </div>
-
-                    {{-- Assignment & Financials & Follow-up Form --}}
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide block mb-1">Assign Sales Rep</label>
-                            <select wire:model="leadAssignedTo"
-                                class="text-xs border border-gray-200 rounded-lg p-2 w-full focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                                <option value="">-- Pilih Sales --</option>
-                                @foreach($salesReps as $rep)
-                                    <option value="{{ $rep->id }}">{{ $rep->name }}</option>
-                                @endforeach
-                            </select>
+                    @endif
+                </div>
+            @else
+                {{-- Top Contact Header Bar --}}
+                <div class="px-5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <div class="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-black shrink-0">
+                            {{ strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $selectedLead->name ?: 'WA'), 0, 2)) }}
                         </div>
-                        <div>
-                            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide block mb-1">Jadwal Follow-Up</label>
-                            <input wire:model="leadFollowUpAt" type="datetime-local"
-                                class="text-xs border border-gray-200 rounded-lg p-2 w-full focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                        </div>
-                        <div class="col-span-2">
-                            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide block mb-1">Potential Deal Value (IDR)</label>
-                            <div class="relative">
-                                <span class="absolute left-2.5 top-2 text-xs font-bold text-gray-400">Rp</span>
-                                <input wire:model="leadDealValue" type="number" placeholder="Nominal deal"
-                                    class="text-xs border border-gray-200 rounded-lg pl-8 pr-3 py-2 w-full focus:outline-none focus:ring-2 focus:ring-indigo-300">
-                            </div>
-                        </div>
-                    </div>
-
-                    @if($selectedLead->hasValidPhone())
-                    {{-- WhatsApp Assistant Replies (lead punya nomor HP) --}}
-                    <div class="bg-indigo-50/50 rounded-xl p-3 border border-indigo-100 space-y-2">
-                        <label class="text-[10px] font-black text-indigo-950 uppercase tracking-wide block">WhatsApp Quick Reply Assistant</label>
-                        <div class="flex gap-2">
-                            <select wire:model.live="selectedTemplateKey"
-                                class="text-xs border border-indigo-200 rounded-lg p-2 flex-1 focus:outline-none bg-white">
-                                <option value="">-- Pilih Template Pesan --</option>
-                                <option value="intro">👋 Perkenalan</option>
-                                @if($selectedLead->source === 'portal_signup')
-                                <option value="portal">🌐 Sambutan Daftar Portal</option>
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2">
+                                <h3 class="font-black text-sm text-slate-900 truncate">{{ $selectedLead->name }}</h3>
+                                @if($sla = $selectedLead->firstResponseSlaLabel())
+                                    <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">⚡ {{ $sla }}</span>
                                 @endif
-                                <option value="service">📦 Layanan Tertarik</option>
-                                <option value="followup">⏰ Follow-up Penawaran</option>
-                                <option value="deal">🎉 Konfirmasi Deal</option>
-                            </select>
-                            @if($selectedTemplateKey)
-                                <a href="{{ $whatsappUrl }}" target="_blank"
-                                    class="bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-bold px-3 py-2 rounded-lg transition flex items-center shrink-0">
-                                    Kirim 🚀
-                                </a>
-                            @endif
+                            </div>
+                            <p class="text-[11px] text-slate-500 truncate">
+                                {{ $selectedLead->phone ?: '-' }}
+                                @if($selectedLead->company) · {{ $selectedLead->company }} @endif
+                                @if($selectedLead->email) · {{ $selectedLead->email }} @endif
+                            </p>
                         </div>
                     </div>
-                    @else
-                    {{-- Tidak ada nomor HP (mis. signup portal via Google) -> follow-up via Email --}}
-                    <div class="bg-amber-50 rounded-xl p-3 border border-amber-200 space-y-2">
-                        <label class="text-[10px] font-black text-amber-800 uppercase tracking-wide block">Follow-up via Email</label>
-                        <p class="text-[11px] text-amber-700 leading-relaxed">Lead ini belum punya nomor WhatsApp. Kirim email onboarding untuk meminta rencana &amp; nomor WA aktif.</p>
-                        @if($selectedLead->email)
-                        <button wire:click="sendFollowupEmail"
-                            wire:confirm="Kirim email follow-up ke {{ $selectedLead->email }}?"
-                            wire:loading.attr="disabled"
-                            class="w-full bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-3 py-2 rounded-lg transition disabled:opacity-50">
-                            <span wire:loading.remove wire:target="sendFollowupEmail">✉️ Kirim Email Follow-up ke {{ $selectedLead->email }}</span>
-                            <span wire:loading wire:target="sendFollowupEmail">Mengirim…</span>
-                        </button>
+
+                    <div class="flex items-center gap-2 shrink-0">
+                        @if(!$selectedLead->assigned_to)
+                            <button type="button" wire:click="claimLead({{ $selectedLead->id }})"
+                                class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3 py-1.5 rounded-xl transition shadow-sm">
+                                🙋 Ambil Lead
+                            </button>
                         @else
-                        <p class="text-[11px] text-red-600 font-semibold">Lead ini juga tidak punya email — perlu data kontak manual.</p>
+                            <span class="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1.5 rounded-xl bg-slate-100 text-slate-700">
+                                👤 {{ \Illuminate\Support\Str::words($selectedLead->assignee?->name ?? 'Staf', 2, '') }}
+                            </span>
+                        @endif
+
+                        @if($selectedLead->hasValidPhone())
+                            <a href="{{ $whatsappUrl }}" target="_blank" title="Buka di WhatsApp Web/HP"
+                                class="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 text-xs font-bold px-3 py-1.5 rounded-xl transition">
+                                💬 WA
+                            </a>
+                        @endif
+
+                        <button wire:click="closeDetail" title="Tutup" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                        </button>
+                    </div>
+                </div>
+
+                {{-- Mobile Tab Switcher (only on small screens) --}}
+                <div class="flex xl:hidden border-b border-slate-200 bg-white px-4 shrink-0">
+                    <button type="button" @click="mobileTab = 'chat'" :class="mobileTab === 'chat' ? 'border-b-2 border-indigo-600 text-indigo-700 font-bold' : 'text-slate-500'" class="px-4 py-2 text-xs">
+                        💬 Chat WhatsApp ({{ $selectedLead->waMessages->count() }})
+                    </button>
+                    <button type="button" @click="mobileTab = 'crm'" :class="mobileTab === 'crm' ? 'border-b-2 border-indigo-600 text-indigo-700 font-bold' : 'text-slate-500'" class="px-4 py-2 text-xs">
+                        📋 Pipeline &amp; CRM
+                    </button>
+                </div>
+
+                {{-- Inner Split: Center Live Chat (7/12) + Right CRM Info Sidebar (5/12) --}}
+                <div class="flex-1 grid grid-cols-1 xl:grid-cols-12 overflow-hidden">
+
+                    {{-- CENTER PANEL: Full-Height Comfortable WhatsApp Chat --}}
+                    <div :class="mobileTab === 'chat' ? 'flex' : 'hidden xl:flex'" class="xl:col-span-7 flex-col overflow-hidden border-r border-slate-200" style="background-color: #f3efe8;">
+                        @if($selectedLead->hasValidPhone())
+                            {{-- Live Chat Messages --}}
+                            <div wire:poll.8s class="flex-1 overflow-y-auto p-4 space-y-3">
+                                @forelse($selectedLead->waMessages as $msg)
+                                    <div class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }}">
+                                        <div class="rounded-2xl px-3.5 py-2.5 text-xs shadow-sm" style="max-width: 82%; {{ $msg->isInbound() ? 'background-color: #ffffff; color: #1e293b; border: 1px solid #e2e8f0; border-top-left-radius: 4px;' : 'background-color: #065f46; color: #ffffff; border-top-right-radius: 4px;' }}">
+                                            <div class="flex items-center justify-between gap-3 mb-1">
+                                                <span class="text-[10px] font-bold" style="{{ $msg->isInbound() ? 'color: #4f46e5;' : 'color: #a7f3d0;' }}">
+                                                    {{ $msg->isInbound() ? ($msg->sender_name ?: $selectedLead->name) : ($msg->sender?->name ?: $msg->sender_name ?: 'Tim M2B') }}
+                                                </span>
+                                                @if($msg->isFromBusinessAppEcho())
+                                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #ffffff;">📱 HP M2B</span>
+                                                @elseif($msg->origin === \App\Models\WaMessage::ORIGIN_PORTAL_MANUAL)
+                                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #d1fae5;">Log</span>
+                                                @endif
+                                            </div>
+                                            <p class="whitespace-pre-line leading-relaxed text-[13px]">{{ $msg->body }}</p>
+                                            <div class="flex items-center justify-end gap-1 mt-1 text-[10px]" style="{{ $msg->isInbound() ? 'color: #94a3b8;' : 'color: #a7f3d0;' }}">
+                                                <span>{{ ($msg->wa_timestamp ?? $msg->created_at)?->timezone(config('app.timezone', 'Asia/Jakarta'))->format('d M H:i') }}</span>
+                                                @if(!$msg->isInbound())
+                                                    <span class="font-bold">
+                                                        @if($msg->status === 'read') ✓✓
+                                                        @elseif($msg->status === 'delivered') ✓✓
+                                                        @elseif($msg->status === 'failed') ⚠️
+                                                        @else ✓ @endif
+                                                    </span>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    </div>
+                                @empty
+                                    <div class="h-full flex flex-col items-center justify-center text-center px-6 py-12">
+                                        <div class="w-12 h-12 rounded-2xl bg-white shadow-sm flex items-center justify-center text-2xl mb-3">💬</div>
+                                        <p class="text-xs font-bold text-slate-700">Belum ada riwayat chat WhatsApp</p>
+                                        <p class="text-[11px] text-slate-500 mt-1">Pilih template cepat atau ketik balasan di bawah untuk memulai percakapan.</p>
+                                    </div>
+                                @endforelse
+                            </div>
+
+                            {{-- Sticky Modern Reply Composer --}}
+                            <form wire:submit.prevent="sendWaReply" class="p-3 bg-white border-t border-slate-200 space-y-2 shrink-0">
+                                <div class="flex items-center gap-2">
+                                    <select wire:model.live="selectedTemplateKey"
+                                        class="text-[11px] border border-slate-200 rounded-xl px-2.5 py-1.5 flex-1 bg-slate-50 text-slate-700 font-semibold focus:outline-none focus:bg-white">
+                                        <option value="">⚡ Template balasan cepat...</option>
+                                        <option value="intro">👋 Perkenalan Tim M2B</option>
+                                        @if($selectedLead->source === 'portal_signup')
+                                            <option value="portal">🌐 Sambutan Daftar Portal</option>
+                                        @endif
+                                        <option value="service">📦 Tanya Detail Layanan</option>
+                                        <option value="followup">⏰ Follow-up Penawaran</option>
+                                        <option value="deal">🎉 Konfirmasi Deal</option>
+                                    </select>
+                                    <span class="text-[10px] text-slate-400 hidden sm:inline">Enter kirim · Shift+Enter baris baru</span>
+                                </div>
+                                <div class="flex items-end gap-2">
+                                    <textarea wire:model="waReplyText" rows="2"
+                                        x-on:keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); $wire.sendWaReply(); }"
+                                        placeholder="Ketik balasan WhatsApp ke {{ $selectedLead->name }}..."
+                                        class="text-xs border border-slate-200 rounded-xl px-3 py-2.5 flex-1 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-300 resize-none"></textarea>
+                                    <button type="submit" wire:loading.attr="disabled"
+                                        class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-sm shrink-0 disabled:opacity-50">
+                                        <span wire:loading.remove wire:target="sendWaReply">{{ $waCloudConfigured ? 'Kirim ➤' : 'Kirim WA' }}</span>
+                                        <span wire:loading wire:target="sendWaReply">...</span>
+                                    </button>
+                                </div>
+                                @error('waReplyText') <p class="text-[10px] text-rose-600 font-semibold">{{ $message }}</p> @enderror
+                            </form>
+                        @else
+                            {{-- Lead tanpa nomor HP (Follow-up Email & MORA Chat) --}}
+                            <div class="flex-1 overflow-y-auto p-5 space-y-4 bg-slate-50">
+                                <div class="bg-amber-50 rounded-2xl p-4 border border-amber-200 space-y-2">
+                                    <p class="text-xs font-black text-amber-900">Lead Belum Memiliki Nomor WhatsApp</p>
+                                    <p class="text-[11px] text-amber-800 leading-relaxed">Kirim email onboarding untuk meminta rencana pengiriman &amp; nomor WA aktif prospek.</p>
+                                    @if($selectedLead->email)
+                                        <button wire:click="sendFollowupEmail" wire:confirm="Kirim email follow-up ke {{ $selectedLead->email }}?" wire:loading.attr="disabled"
+                                            class="bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold px-4 py-2 rounded-xl transition disabled:opacity-50">
+                                            <span wire:loading.remove wire:target="sendFollowupEmail">✉️ Kirim Email Follow-up</span>
+                                            <span wire:loading wire:target="sendFollowupEmail">Mengirim…</span>
+                                        </button>
+                                    @endif
+                                </div>
+
+                                @if($selectedLead->source === 'mora_chat' && !empty($selectedLead->chat_history))
+                                    <div class="space-y-2">
+                                        <label class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Transkrip MORA Chat</label>
+                                        <div class="bg-white border border-slate-200 rounded-2xl p-4 space-y-2.5">
+                                            @foreach($selectedLead->chat_history as $msg)
+                                                <div class="flex {{ ($msg['role'] ?? '') === 'user' ? 'justify-end' : 'justify-start' }}">
+                                                    <div class="max-w-[85%] text-xs px-3.5 py-2.5 rounded-2xl leading-relaxed {{ ($msg['role'] ?? '') === 'user' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-800' }}">
+                                                        {!! Illuminate\Support\Str::markdown(e($msg['content'] ?? '')) !!}
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                @endif
+                            </div>
                         @endif
                     </div>
-                    @endif
 
-                    {{-- Sales interaction Notes (Timeline) --}}
-                    <div class="space-y-3">
-                        <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide block">Jurnal Interaksi Sales</label>
-                        
-                        {{-- Notes list --}}
-                        <div class="space-y-2 max-h-52 overflow-y-auto pr-1">
-                            @if(empty($selectedLead->sales_notes))
-                                <p class="text-xs text-gray-400 italic">Belum ada catatan interaksi.</p>
-                            @else
-                                @foreach(array_reverse($selectedLead->sales_notes) as $note)
-                                    <div class="bg-slate-50 border border-slate-100 rounded-lg p-2.5 space-y-1">
-                                        <div class="flex justify-between items-center text-[9px] text-gray-400 font-bold uppercase">
-                                            <span>👤 {{ $note['user'] }}</span>
-                                            <span>⏱ {{ \Carbon\Carbon::parse($note['date'])->diffForHumans() }}</span>
-                                        </div>
-                                        <p class="text-xs text-gray-700 font-medium leading-relaxed">{{ $note['text'] }}</p>
-                                    </div>
-                                @endforeach
-                            @endif
-                        </div>
+                    {{-- RIGHT PANEL: Compact CRM Pipeline, Assign PIC & Notes --}}
+                    <div :class="mobileTab === 'crm' ? 'flex' : 'hidden xl:flex'" class="xl:col-span-5 flex-col overflow-y-auto bg-white p-4 space-y-4">
 
-                        {{-- Add note field --}}
-                        <div class="space-y-2 pt-2 border-t border-gray-100">
-                            <textarea wire:model="newNoteText" placeholder="Ketik catatan aktivitas/interaction log baru..." rows="2"
-                                class="text-xs border border-gray-200 rounded-lg p-2 w-full focus:outline-none focus:ring-2 focus:ring-indigo-300"></textarea>
-                            <button wire:click="saveLeadUpdate"
-                                class="w-full bg-indigo-950 hover:bg-indigo-900 text-white text-xs font-bold py-2 rounded-lg transition shadow-sm">
-                                Simpan Catatan & Update Lead 💾
-                            </button>
-                        </div>
-                    </div>
-
-                    {{-- MORA Chat Transcript (if source is chatbot) --}}
-                    @if($selectedLead->source === 'mora_chat' && !empty($selectedLead->chat_history))
-                        <div class="space-y-2 pt-2 border-t border-gray-100">
-                            <label class="text-[10px] font-bold text-gray-400 uppercase tracking-wide block">Transkrip Percakapan MORA Chat</label>
-                            <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 space-y-2 max-h-[300px] overflow-y-auto">
-                                @foreach($selectedLead->chat_history as $msg)
-                                    @if(($msg['role'] ?? '') === 'user')
-                                        <div class="flex justify-end">
-                                            <div class="max-w-[80%]">
-                                                <span class="text-[8px] text-right text-gray-400 block font-semibold mb-0.5">Pengunjung</span>
-                                                <div class="bg-indigo-600 text-white text-xs px-3.5 py-2.5 rounded-2xl rounded-tr-sm leading-relaxed shadow-sm">
-                                                    <div class="mora-chat-markdown text-white">
-                                                        {!! Illuminate\Support\Str::markdown(e($msg['content'] ?? '')) !!}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    @else
-                                        <div class="flex justify-start">
-                                            <div class="max-w-[80%]">
-                                                <span class="text-[8px] text-gray-400 block font-semibold mb-0.5">🤖 MORA AI</span>
-                                                <div class="bg-white border border-gray-200 text-gray-700 text-xs px-3.5 py-2.5 rounded-2xl rounded-tl-sm leading-relaxed shadow-sm">
-                                                    <div class="mora-chat-markdown text-gray-700">
-                                                        {!! Illuminate\Support\Str::markdown(e($msg['content'] ?? '')) !!}
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    @endif
+                        {{-- Stage Pipeline --}}
+                        <div class="space-y-2">
+                            <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Stage Pipeline</label>
+                            <div class="grid grid-cols-3 gap-1.5">
+                                @foreach(\App\Models\MoraLeadNotification::STAGES as $key => $label)
+                                    <button wire:click="$set('leadStatus', '{{ $key }}')"
+                                        class="text-[10px] font-bold py-1.5 px-1 rounded-xl border transition {{ $leadStatus === $key ? 'bg-slate-900 text-white border-slate-900 shadow-sm' : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100' }}">
+                                        {{ $label }}
+                                    </button>
                                 @endforeach
                             </div>
                         </div>
-                    @endif
 
+                        {{-- Assign PIC, Follow-Up, & Deal Value --}}
+                        <div class="space-y-3 pt-2 border-t border-slate-100">
+                            <div>
+                                <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">Assign PIC (Agent Sales)</label>
+                                <select wire:model="leadAssignedTo"
+                                    class="text-xs border border-slate-200 rounded-xl px-3 py-2 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 font-semibold text-slate-800">
+                                    <option value="">-- Belum Di-assign --</option>
+                                    @foreach($salesReps as $rep)
+                                        <option value="{{ $rep->id }}">{{ $rep->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+
+                            <div>
+                                <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">Jadwal Follow-Up</label>
+                                <input wire:model="leadFollowUpAt" type="datetime-local"
+                                    class="text-xs border border-slate-200 rounded-xl px-3 py-2 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200">
+                            </div>
+
+                            <div>
+                                <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block mb-1">Potential Deal Value (IDR)</label>
+                                <div class="relative">
+                                    <span class="absolute text-xs font-bold text-slate-400" style="left: 11px; top: 50%; transform: translateY(-50%);">Rp</span>
+                                    <input wire:model="leadDealValue" type="number" placeholder="0"
+                                        style="padding-left: 34px;"
+                                        class="text-xs border border-slate-200 rounded-xl pr-3 py-2 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 font-bold text-slate-800">
+                                </div>
+                            </div>
+                        </div>
+
+                        {{-- Info Ringkas & Supplier Links --}}
+                        <div class="bg-slate-50 rounded-xl p-3 border border-slate-100 grid grid-cols-2 gap-2 text-[11px]">
+                            <div>
+                                <span class="text-[9px] font-bold uppercase text-slate-400 block">Layanan</span>
+                                <span class="font-bold text-slate-700">{{ $selectedLead->serviceLabel() ?? '-' }}</span>
+                            </div>
+                            <div>
+                                <span class="text-[9px] font-bold uppercase text-slate-400 block">Sumber</span>
+                                <span class="font-bold text-slate-700">{{ $selectedLead->source === 'whatsapp_direct' ? 'WhatsApp Masuk' : ($selectedLead->source === 'mora_chat' ? 'MORA Chat' : ucfirst(str_replace('_', ' ', (string) $selectedLead->source))) }}</span>
+                            </div>
+                            @if($selectedLead->product_links)
+                                <div class="col-span-2 pt-1.5 border-t border-slate-200/70 space-y-1">
+                                    <span class="text-[9px] font-bold uppercase text-slate-400 block">Link Produk</span>
+                                    @foreach(explode(', ', $selectedLead->product_links) as $index => $url)
+                                        <a href="{{ $url }}" target="_blank" class="text-indigo-600 hover:underline block truncate text-[11px]">🔗 Link #{{ $index + 1 }}</a>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+
+                        {{-- Jurnal Interaksi Sales --}}
+                        <div class="space-y-2.5 pt-2 border-t border-slate-100">
+                            <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Catatan Internal Sales</label>
+                            <textarea wire:model="newNoteText" placeholder="Tulis catatan follow-up / kebutuhan klien..." rows="2"
+                                class="text-xs border border-slate-200 rounded-xl p-2.5 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 resize-none"></textarea>
+                            <button wire:click="saveLeadUpdate"
+                                class="w-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold py-2.5 rounded-xl transition shadow-sm">
+                                Simpan Update &amp; Catatan
+                            </button>
+
+                            @if(!empty($selectedLead->sales_notes))
+                                <div class="space-y-2 pt-1 max-h-40 overflow-y-auto">
+                                    @foreach(array_reverse($selectedLead->sales_notes) as $note)
+                                        <div class="bg-slate-50 border border-slate-100 rounded-xl p-2.5 space-y-0.5">
+                                            <div class="flex justify-between items-center text-[9px] text-slate-400 font-bold">
+                                                <span>{{ $note['user'] }}</span>
+                                                <span>{{ \Carbon\Carbon::parse($note['date'])->diffForHumans() }}</span>
+                                            </div>
+                                            <p class="text-[11px] text-slate-700 leading-relaxed">{{ $note['text'] }}</p>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+
+                    </div>
                 </div>
             @endif
         </div>
-
     </div>
 
     {{-- Manual Lead Creation Modal --}}

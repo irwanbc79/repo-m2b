@@ -465,7 +465,7 @@ class WhatsAppCloudService
         $type = $msgData['type'] ?? 'text';
         $body = $this->extractBodyText($msgData, $type);
         $timestamp = isset($msgData['timestamp'])
-            ? Carbon::createFromTimestamp((int) $msgData['timestamp'])
+            ? Carbon::createFromTimestamp((int) $msgData['timestamp'], config('app.timezone', 'Asia/Jakarta'))
             : now();
         $contactName = $contactNames[$phone] ?? null;
 
