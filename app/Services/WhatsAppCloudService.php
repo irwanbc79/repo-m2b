@@ -229,6 +229,250 @@ class WhatsAppCloudService
     }
 
     /**
+     * Kirim pesan media (image / document / audio / video) via Api.co.id atau Meta Cloud API.
+     */
+    public function sendMedia(
+        string $toPhone,
+        string $mediaType,
+        string $mediaUrl,
+        string $caption = '',
+        ?string $filename = null,
+        ?string $mimeType = null,
+        ?MoraLeadNotification $lead = null,
+        ?int $sentByUserId = null,
+        ?WaDevice $explicitDevice = null
+    ): WaMessage {
+        $normalized = $this->normalizePhone($toPhone);
+        if ($normalized === '') {
+            throw new \InvalidArgumentException('Nomor WhatsApp tujuan tidak valid.');
+        }
+
+        if (!$this->isConfigured()) {
+            throw new \RuntimeException('WhatsApp API belum diaktifkan di .env.');
+        }
+
+        [$device, $phoneId] = $this->resolveOutboundDevice($lead, $explicitDevice);
+        $provider = (string) config('whatsapp.provider', 'meta');
+        $token = config('whatsapp.access_token');
+        $mediaType = in_array($mediaType, ['image', 'document', 'audio', 'video'], true) ? $mediaType : 'document';
+        $caption = trim($caption);
+
+        if ($provider === 'apicoid') {
+            $baseUrl = rtrim((string) config('whatsapp.apicoid_base_url', 'https://chat.api.co.id'), '/');
+            $payload = [
+                'phone_number' => $normalized,
+                'channel'      => 'whatsapp',
+                'message_type' => $mediaType,
+                'media_url'    => $mediaUrl,
+            ];
+            if ($caption !== '' && in_array($mediaType, ['image', 'document', 'video'], true)) {
+                $payload['caption'] = $caption;
+            }
+            if ($phoneId !== '') {
+                $payload['whatsapp_phone_number_id'] = $phoneId;
+            }
+
+            $response = Http::withToken($token)
+                ->acceptJson()
+                ->timeout(20)
+                ->post("{$baseUrl}/api/v1/public/messages/send", $payload);
+        } else {
+            $version = config('whatsapp.api_version', 'v21.0');
+            $mediaPayload = ['link' => $mediaUrl];
+            if ($caption !== '' && in_array($mediaType, ['image', 'document', 'video'], true)) {
+                $mediaPayload['caption'] = $caption;
+            }
+            if ($mediaType === 'document' && $filename) {
+                $mediaPayload['filename'] = $filename;
+            }
+
+            $response = Http::withToken($token)
+                ->timeout(20)
+                ->post("https://graph.facebook.com/{$version}/{$phoneId}/messages", [
+                    'messaging_product' => 'whatsapp',
+                    'recipient_type'    => 'individual',
+                    'to'                => $normalized,
+                    'type'              => $mediaType,
+                    $mediaType          => $mediaPayload,
+                ]);
+        }
+
+        $rawResponse = $response->json();
+        $waMessageId = null;
+        $status = 'sent';
+        $errorMessage = null;
+
+        if ($response->successful()) {
+            $waMessageId = data_get($rawResponse, 'messages.0.id')
+                ?? data_get($rawResponse, 'data.wa_message_id')
+                ?? data_get($rawResponse, 'data.message_id')
+                ?? data_get($rawResponse, 'data.id')
+                ?? data_get($rawResponse, 'message_id')
+                ?? data_get($rawResponse, 'id');
+            if ($device) {
+                $device->update(['last_synced_at' => now()]);
+            }
+        } else {
+            $status = 'failed';
+            $errorMessage = data_get($rawResponse, 'error.message')
+                ?? data_get($rawResponse, 'message')
+                ?? ('HTTP ' . $response->status() . ' gagal mengirim media WhatsApp.');
+            Log::warning('WhatsAppCloudService::sendMedia failed', [
+                'provider' => $provider,
+                'to' => $normalized,
+                'type' => $mediaType,
+                'status' => $response->status(),
+                'error' => $errorMessage,
+            ]);
+        }
+
+        $displayBody = $caption !== ''
+            ? $caption
+            : ($mediaType === 'image' ? '[Gambar]' : '[Dokumen: ' . ($filename ?: 'file') . ']');
+
+        $msg = WaMessage::create([
+            'mora_lead_id'  => $lead?->id,
+            'wa_device_id'  => $device?->id,
+            'wa_message_id' => $waMessageId,
+            'wa_phone'      => $normalized,
+            'sender_name'   => auth()->user()?->name ?? 'Tim M2B',
+            'direction'     => WaMessage::DIRECTION_OUTBOUND,
+            'origin'        => WaMessage::ORIGIN_CLOUD_API,
+            'message_type'  => $mediaType,
+            'body'          => $displayBody,
+            'media_url'     => $mediaUrl,
+            'media_mime'    => $mimeType,
+            'status'        => $status,
+            'error_message' => $errorMessage,
+            'sent_by'       => $sentByUserId,
+            'wa_timestamp'  => now(),
+            'raw_payload'   => $rawResponse,
+        ]);
+
+        if ($lead && $status !== 'failed') {
+            $updates = ['last_wa_message_at' => now()];
+            if (!$lead->first_responded_at) {
+                $updates['first_responded_at'] = now();
+            }
+            if ($lead->status === 'new') {
+                $updates['status'] = 'contacted';
+            }
+            if (!$lead->assigned_to && $sentByUserId) {
+                $updates['assigned_to'] = $sentByUserId;
+            }
+            $lead->update($updates);
+        }
+
+        return $msg;
+    }
+
+    /**
+     * Import riwayat chat lama dari file .txt hasil Export Chat WhatsApp HP (Android & iOS).
+     * Mengembalikan jumlah pesan baru yang berhasil diimpor (idempotent / anti-duplikat).
+     */
+    public function importWhatsAppTxt(MoraLeadNotification $lead, string $content): int
+    {
+        $normalizedPhone = $this->normalizePhone($lead->phone);
+        if ($normalizedPhone === '') {
+            return 0;
+        }
+
+        $content = str_replace(["\r\n", "\r"], "\n", ltrim($content, "\xEF\xBB\xBF"));
+        $lines = explode("\n", $content);
+
+        // Format Android: "24/12/26 15.54 - Nama: Pesan" atau "24/12/2026, 15:54 - Nama: Pesan"
+        // Format iOS: "[24/12/26, 15.54.12] Nama: Pesan"
+        $pattern = '/^(?:\[?(\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{2,4})[,\s]+(\d{1,2}[:\.]\d{2}(?:[:\.]\d{2})?(?:\s?[APap][Mm])?)\]?(?:\s*-\s*|\s+))([^:]+):\s*(.*)$/';
+
+        $parsed = [];
+        foreach ($lines as $line) {
+            if (preg_match($pattern, $line, $m)) {
+                $parsed[] = [
+                    'date'   => $m[1],
+                    'time'   => $m[2],
+                    'sender' => trim($m[3]),
+                    'body'   => $m[4],
+                ];
+            } elseif (!empty($parsed)) {
+                // Sambungan baris dari pesan sebelumnya (multi-line)
+                $lastIdx = count($parsed) - 1;
+                $parsed[$lastIdx]['body'] .= "\n" . $line;
+            }
+        }
+
+        $imported = 0;
+        $tz = config('app.timezone', 'Asia/Jakarta');
+
+        foreach ($parsed as $idx => $item) {
+            $body = trim($item['body']);
+            if ($body === '') {
+                continue;
+            }
+            // Lewati pesan sistem enkripsi WhatsApp
+            if (stripos($body, 'end-to-end') !== false || stripos($body, 'terenkripsi secara menyeluruh') !== false) {
+                continue;
+            }
+
+            $timestamp = $this->parseExportDateTime($item['date'], $item['time'], $tz);
+            $senderLower = strtolower($item['sender']);
+            $isOutbound = str_contains($senderLower, 'm2b')
+                || str_contains($senderLower, 'mora')
+                || $senderLower === 'anda'
+                || $senderLower === 'you';
+
+            $hashId = 'import_' . md5($lead->id . '|' . $timestamp->timestamp . '|' . $item['sender'] . '|' . $body . '|' . $idx);
+            if (WaMessage::where('wa_message_id', $hashId)->exists()) {
+                continue;
+            }
+
+            WaMessage::create([
+                'mora_lead_id'  => $lead->id,
+                'wa_message_id' => $hashId,
+                'wa_phone'      => $normalizedPhone,
+                'sender_name'   => $item['sender'],
+                'direction'     => $isOutbound ? WaMessage::DIRECTION_OUTBOUND : WaMessage::DIRECTION_INBOUND,
+                'origin'        => WaMessage::ORIGIN_PORTAL_MANUAL,
+                'message_type'  => 'text',
+                'body'          => $body,
+                'status'        => $isOutbound ? 'sent' : 'received',
+                'wa_timestamp'  => $timestamp,
+            ]);
+            $imported++;
+        }
+
+        if ($imported > 0) {
+            $latestTs = WaMessage::where('mora_lead_id', $lead->id)->max('wa_timestamp');
+            if ($latestTs) {
+                $lead->update(['last_wa_message_at' => $latestTs]);
+            }
+        }
+
+        return $imported;
+    }
+
+    protected function parseExportDateTime(string $dateStr, string $timeStr, string $tz): Carbon
+    {
+        $cleanDate = str_replace(['.', '-'], '/', $dateStr);
+        $cleanTime = str_replace('.', ':', trim($timeStr));
+        $parts = explode('/', $cleanDate);
+
+        if (count($parts) === 3) {
+            [$p1, $p2, $p3] = array_map('intval', $parts);
+            $year = $p3 < 100 ? (2000 + $p3) : $p3;
+            // Default Indonesia dd/mm/yyyy; jika p2 > 12 berarti format US mm/dd/yyyy
+            $day = $p2 > 12 ? $p2 : $p1;
+            $month = $p2 > 12 ? $p1 : $p2;
+            try {
+                return Carbon::parse(sprintf('%04d-%02d-%02d %s', $year, $month, $day, $cleanTime), $tz);
+            } catch (\Throwable $e) {
+                // fallback
+            }
+        }
+
+        return now($tz);
+    }
+
+    /**
      * Proses payload webhook resmi dari Meta Cloud API & Multi-Number Coexistence (1 Kantor + 7 Marketing).
      * Menangani:
      * 1. Mapping perangkat lewat metadata.phone_number_id -> update last_synced_at (aturan aktif 13 hari)
@@ -389,16 +633,31 @@ class WhatsAppCloudService
             ?? data_get($data, 'customer.name')
             ?? data_get($data, 'profile.name');
 
+        $mediaUrl = data_get($data, 'media_url')
+            ?? data_get($data, 'media.url')
+            ?? data_get($data, 'url')
+            ?? data_get($data, 'sticker.url')
+            ?? data_get($data, 'image.url')
+            ?? data_get($data, 'document.url')
+            ?? data_get($data, 'audio.url')
+            ?? data_get($data, 'video.url');
+
+        $mediaMime = data_get($data, 'media_mime')
+            ?? data_get($data, 'mime_type')
+            ?? data_get($data, 'media.mime_type');
+
         $normalizedMsg = [
-            'id'        => $wamid,
-            'from'      => $phone,
-            'to'        => $phone,
-            'type'      => $type,
-            'text'      => ['body' => $textBody],
-            'image'     => ['caption' => $textBody],
-            'document'  => ['filename' => data_get($data, 'filename', 'file'), 'caption' => $textBody],
-            'video'     => ['caption' => $textBody],
-            'timestamp' => is_numeric($data['timestamp'] ?? null) ? (int) $data['timestamp'] : now()->timestamp,
+            'id'         => $wamid,
+            'from'       => $phone,
+            'to'         => $phone,
+            'type'       => $type,
+            'media_url'  => $mediaUrl,
+            'media_mime' => $mediaMime,
+            'text'       => ['body' => $textBody],
+            'image'      => ['caption' => $textBody],
+            'document'   => ['filename' => data_get($data, 'filename', 'file'), 'caption' => $textBody],
+            'video'      => ['caption' => $textBody],
+            'timestamp'  => is_numeric($data['timestamp'] ?? null) ? (int) $data['timestamp'] : now()->timestamp,
         ];
 
         $contactNames = $contactName ? [$phone => (string) $contactName] : [];
@@ -487,6 +746,8 @@ class WhatsAppCloudService
             'origin'        => $origin,
             'message_type'  => $type,
             'body'          => $body,
+            'media_url'     => $msgData['media_url'] ?? null,
+            'media_mime'    => $msgData['media_mime'] ?? null,
             'status'        => $direction === WaMessage::DIRECTION_INBOUND ? 'received' : 'sent',
             'sent_by'       => $direction === WaMessage::DIRECTION_OUTBOUND ? $device?->user_id : null,
             'wa_timestamp'  => $timestamp,

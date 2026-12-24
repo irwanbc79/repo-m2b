@@ -131,4 +131,71 @@ class WhatsAppApiCoIdIntegrationTest extends TestCase
             'X-Webhook-Signature' => 'invalid_sig',
         ])->assertStatus(403);
     }
+
+    public function test_sticker_webhook_send_media_and_import_whatsapp_txt(): void
+    {
+        config([
+            'whatsapp.enabled' => true,
+            'whatsapp.provider' => 'apicoid',
+            'whatsapp.apicoid_base_url' => 'https://chat.api.co.id',
+            'whatsapp.access_token' => 'apicoid_live_test_token',
+            'whatsapp.phone_number_id' => '410807526898719',
+            'whatsapp.app_secret' => '',
+        ]);
+
+        // 1. Sticker inbound webhook stores media_url
+        $this->postJson('/api/webhooks/whatsapp', [
+            'event' => 'message.received',
+            'data' => [
+                'channel' => 'whatsapp',
+                'wa_message_id' => 'wamid.sticker.001',
+                'phone_number' => '628116189779',
+                'sender_name' => 'Irwan',
+                'message_type' => 'sticker',
+                'media_url' => 'https://cdn.example.com/ok-sip.webp',
+                'mime_type' => 'image/webp',
+            ],
+        ])->assertOk();
+
+        $sticker = WaMessage::where('wa_message_id', 'wamid.sticker.001')->first();
+        $this->assertNotNull($sticker);
+        $this->assertSame('sticker', $sticker->message_type);
+        $this->assertSame('https://cdn.example.com/ok-sip.webp', $sticker->media_url);
+
+        // 2. Send outbound PDF document via sendMedia()
+        Http::fake([
+            'https://chat.api.co.id/api/v1/public/messages/send' => Http::response([
+                'success' => true,
+                'data' => ['message_id' => 'wamid.doc.002'],
+            ], 200),
+        ]);
+
+        $lead = MoraLeadNotification::where('phone', '628116189779')->firstOrFail();
+        $svc = app(WhatsAppCloudService::class);
+        $docMsg = $svc->sendMedia(
+            '628116189779',
+            'document',
+            'https://portal.m2b.co.id/storage/wa-attachments/quotation.pdf',
+            'Berikut penawaran kami Pak',
+            'quotation.pdf',
+            'application/pdf',
+            $lead
+        );
+        $this->assertSame('sent', $docMsg->status);
+        $this->assertSame('document', $docMsg->message_type);
+        $this->assertSame('https://portal.m2b.co.id/storage/wa-attachments/quotation.pdf', $docMsg->media_url);
+
+        // 3. Import Export Chat .txt (Android + iOS formats + idempotent re-import)
+        $txt = "24/12/26 15.50 - Pesan dan panggilan terenkripsi secara menyeluruh.\n"
+            . "24/12/26 15.51 - Pak Budi: Halo M2B, mau tanya biaya impor LCL China\n"
+            . "Lanjut baris kedua\n"
+            . "24/12/26 15.52 - M2B Medan: Siap Pak Budi, boleh kirim packing list-nya?\n";
+
+        $importedFirst = $svc->importWhatsAppTxt($lead, $txt);
+        $this->assertSame(2, $importedFirst);
+
+        // Re-import file yang sama tidak boleh membuat duplikat
+        $importedSecond = $svc->importWhatsAppTxt($lead, $txt);
+        $this->assertSame(0, $importedSecond);
+    }
 }

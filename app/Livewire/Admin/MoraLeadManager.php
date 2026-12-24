@@ -8,12 +8,15 @@ use App\Models\WaDevice;
 use App\Models\WaMessage;
 use App\Services\WhatsAppCloudService;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 use Livewire\WithPagination;
 
 class MoraLeadManager extends Component
 {
     use WithPagination;
+    use WithFileUploads;
 
     public string $filter = 'all';
     public string $filterPic = ''; // '' | 'unassigned' | 'mine' | user_id
@@ -41,6 +44,8 @@ class MoraLeadManager extends Component
     public string $selectedTemplateKey = '';
     public string $whatsappUrl = '';
     public string $waReplyText = '';
+    public $waAttachment = null;
+    public $waImportFile = null;
     public bool $waCloudConfigured = false;
 
     // Multi-Number WA Device Manager Modal (1 Kantor + 7 Marketing)
@@ -276,10 +281,45 @@ class MoraLeadManager extends Component
         session()->flash('message', 'Lead berhasil diambil atas nama ' . (auth()->user()?->name ?? 'Anda') . '.');
     }
 
+    public function removeWaAttachment(): void
+    {
+        $this->waAttachment = null;
+    }
+
+    public function importWaChatHistory(): void
+    {
+        if (!$this->selectedLeadId) {
+            return;
+        }
+
+        $this->validate([
+            'waImportFile' => 'required|file|max:5120|mimes:txt',
+        ], [
+            'waImportFile.required' => 'Pilih file .txt hasil Export Chat WhatsApp terlebih dahulu.',
+            'waImportFile.mimes'    => 'Format file harus .txt hasil Export Chat WhatsApp.',
+            'waImportFile.max'      => 'Ukuran file maksimal 5MB.',
+        ]);
+
+        $lead = MoraLeadNotification::find($this->selectedLeadId);
+        if (!$lead || !$lead->hasValidPhone()) {
+            session()->flash('error', 'Lead ini tidak memiliki nomor WhatsApp yang valid.');
+            return;
+        }
+
+        $content = file_get_contents($this->waImportFile->getRealPath());
+        $count = app(WhatsAppCloudService::class)->importWhatsAppTxt($lead, (string) $content);
+        $this->waImportFile = null;
+
+        $this->selectLead($lead->id);
+        if ($count > 0) {
+            session()->flash('message', "Berhasil mengimpor {$count} pesan lama dari Export Chat WA HP.");
+        } else {
+            session()->flash('message', 'Tidak ada pesan baru yang diimpor (sudah pernah diimpor atau format tidak cocok).');
+        }
+    }
+
     /**
-     * Kirim balasan WhatsApp langsung dari Shared Inbox MORA Leads.
-     * - Jika Meta Cloud API aktif: kirim langsung via nomor resmi M2B & simpan di wa_messages.
-     * - Jika Meta Cloud API belum aktif: catat di histori portal (SLA + log) & buka link wa.me siap kirim.
+     * Kirim balasan WhatsApp (teks dan/atau lampiran gambar/dokumen) langsung dari Shared Inbox MORA Leads.
      */
     public function sendWaReply(): void
     {
@@ -288,9 +328,12 @@ class MoraLeadManager extends Component
         }
 
         $this->validate([
-            'waReplyText' => 'required|string|max:2000',
+            'waReplyText'  => $this->waAttachment ? 'nullable|string|max:2000' : 'required|string|max:2000',
+            'waAttachment' => 'nullable|file|max:10240|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,zip',
         ], [
-            'waReplyText.required' => 'Tulis pesan balasan terlebih dahulu.',
+            'waReplyText.required' => 'Tulis pesan balasan atau pilih lampiran terlebih dahulu.',
+            'waAttachment.max'     => 'Ukuran lampiran maksimal 10MB.',
+            'waAttachment.mimes'   => 'Lampiran harus berupa gambar (JPG/PNG/WEBP), PDF, Office, atau ZIP.',
         ]);
 
         $lead = MoraLeadNotification::find($this->selectedLeadId);
@@ -303,12 +346,32 @@ class MoraLeadManager extends Component
         $text = trim($this->waReplyText);
 
         if ($waService->isConfigured()) {
-            $msg = $waService->sendText($lead->phone, $text, $lead, auth()->id());
+            if ($this->waAttachment) {
+                $mime = (string) $this->waAttachment->getMimeType();
+                $origName = (string) $this->waAttachment->getClientOriginalName();
+                $storedPath = $this->waAttachment->store('wa-attachments', 'public');
+                $publicUrl = asset('storage/' . $storedPath);
+                $mediaType = str_starts_with($mime, 'image/') ? 'image' : 'document';
+
+                $msg = $waService->sendMedia(
+                    $lead->phone,
+                    $mediaType,
+                    $publicUrl,
+                    $text,
+                    $origName,
+                    $mime,
+                    $lead,
+                    auth()->id()
+                );
+            } else {
+                $msg = $waService->sendText($lead->phone, $text, $lead, auth()->id());
+            }
 
             if ($msg->status === 'failed') {
-                session()->flash('error', 'Gagal mengirim via Meta Cloud API: ' . ($msg->error_message ?? 'Unknown error'));
+                session()->flash('error', 'Gagal mengirim via WhatsApp API: ' . ($msg->error_message ?? 'Unknown error'));
             } else {
                 $this->waReplyText = '';
+                $this->waAttachment = null;
                 $this->selectedTemplateKey = '';
                 session()->flash('message', 'Pesan terkirim via WhatsApp Resmi M2B.');
             }

@@ -368,7 +368,35 @@
                                                     <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #d1fae5;">Log</span>
                                                 @endif
                                             </div>
-                                            <p class="whitespace-pre-line leading-relaxed text-[13px]">{{ $msg->body }}</p>
+                                            @if($msg->message_type === 'sticker' && $msg->media_url)
+                                                <div class="my-1">
+                                                    <img src="{{ $msg->media_url }}" alt="Stiker WhatsApp" style="width: 124px; height: 124px; object-fit: contain; border-radius: 8px;" loading="lazy">
+                                                </div>
+                                            @elseif($msg->message_type === 'image' && $msg->media_url)
+                                                <a href="{{ $msg->media_url }}" target="_blank" class="block my-1">
+                                                    <img src="{{ $msg->media_url }}" alt="Gambar WhatsApp" style="max-height: 220px; width: auto; border-radius: 10px; object-fit: cover;" loading="lazy">
+                                                </a>
+                                                @if($msg->body && $msg->body !== '[Gambar]')
+                                                    <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
+                                                @endif
+                                            @elseif($msg->message_type === 'document' && $msg->media_url)
+                                                <a href="{{ $msg->media_url }}" target="_blank" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold my-1 transition" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                    <span>📄</span>
+                                                    <span class="underline">Buka / Unduh Dokumen</span>
+                                                </a>
+                                                @if($msg->body)
+                                                    <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
+                                                @endif
+                                            @elseif($msg->message_type === 'audio' && $msg->media_url)
+                                                <audio controls src="{{ $msg->media_url }}" class="my-1 max-w-full"></audio>
+                                            @elseif($msg->message_type === 'video' && $msg->media_url)
+                                                <video controls src="{{ $msg->media_url }}" style="max-height: 220px; border-radius: 10px;" class="my-1 max-w-full"></video>
+                                                @if($msg->body && $msg->body !== '[Video]')
+                                                    <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
+                                                @endif
+                                            @else
+                                                <p class="whitespace-pre-line leading-relaxed text-[13px]">{{ $msg->body }}</p>
+                                            @endif
                                             <div class="flex items-center justify-end gap-1 mt-1 text-[10px]" style="{{ $msg->isInbound() ? 'color: #94a3b8;' : 'color: #a7f3d0;' }}">
                                                 <span>{{ ($msg->wa_timestamp ?? $msg->created_at)?->timezone(config('app.timezone', 'Asia/Jakarta'))->format('d M H:i') }}</span>
                                                 @if(!$msg->isInbound())
@@ -407,7 +435,18 @@
                                     </select>
                                     <span class="text-[10px] text-slate-400 hidden sm:inline">Enter kirim · Shift+Enter baris baru</span>
                                 </div>
+                                @if($waAttachment)
+                                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                                        <span class="truncate font-semibold">📎 {{ $waAttachment->getClientOriginalName() }}</span>
+                                        <button type="button" wire:click="removeWaAttachment" class="text-rose-500 hover:text-rose-700 font-bold text-sm leading-none">&times;</button>
+                                    </div>
+                                @endif
+                                <div wire:loading wire:target="waAttachment" class="text-[11px] text-emerald-700 font-semibold">Mengunggah lampiran...</div>
                                 <div class="flex items-end gap-2">
+                                    <label title="Lampirkan gambar / PDF / dokumen" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition shrink-0 flex items-center justify-center">
+                                        📎
+                                        <input type="file" wire:model="waAttachment" class="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.zip">
+                                    </label>
                                     <textarea wire:model="waReplyText" rows="2"
                                         x-on:keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); $wire.sendWaReply(); }"
                                         placeholder="Ketik balasan WhatsApp ke {{ $selectedLead->name }}..."
@@ -419,6 +458,7 @@
                                     </button>
                                 </div>
                                 @error('waReplyText') <p class="text-[10px] text-rose-600 font-semibold">{{ $message }}</p> @enderror
+                                @error('waAttachment') <p class="text-[10px] text-rose-600 font-semibold">{{ $message }}</p> @enderror
                             </form>
                         @else
                             {{-- Lead tanpa nomor HP (Follow-up Email & MORA Chat) --}}
@@ -543,6 +583,23 @@
                                 </div>
                             @endif
                         </div>
+
+                        @if($selectedLead->hasValidPhone())
+                        {{-- Import Riwayat Chat Lama dari Export Chat WA HP (.txt) --}}
+                        <form wire:submit.prevent="importWaChatHistory" class="space-y-2 pt-3 border-t border-slate-100">
+                            <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">📥 Import Chat Lama WA (.txt)</label>
+                            <p class="text-[10px] text-slate-500 leading-relaxed">Upload file <code class="font-mono">.txt</code> hasil <b>Ekspor Chat</b> dari WA HP Samsung A22 untuk memasukkan riwayat lama ke timeline ini.</p>
+                            <input type="file" wire:model="waImportFile" accept=".txt"
+                                class="text-[11px] w-full border border-slate-200 rounded-xl p-1.5 bg-slate-50">
+                            <div wire:loading wire:target="waImportFile" class="text-[10px] text-indigo-600 font-semibold">Membaca file...</div>
+                            @error('waImportFile') <p class="text-[10px] text-rose-600 font-semibold">{{ $message }}</p> @enderror
+                            <button type="submit" wire:loading.attr="disabled"
+                                class="w-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-xs font-bold py-2 rounded-xl transition disabled:opacity-50">
+                                <span wire:loading.remove wire:target="importWaChatHistory">Import ke Timeline Chat</span>
+                                <span wire:loading wire:target="importWaChatHistory">Mengimpor...</span>
+                            </button>
+                        </form>
+                        @endif
 
                     </div>
                 </div>
