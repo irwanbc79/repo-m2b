@@ -1,0 +1,134 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\MoraLeadNotification;
+use App\Models\WaMessage;
+use App\Services\WhatsAppCloudService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class WhatsAppApiCoIdIntegrationTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_send_text_via_apicoid_driver_calls_chat_api_co_id_endpoint(): void
+    {
+        config([
+            'whatsapp.enabled' => true,
+            'whatsapp.provider' => 'apicoid',
+            'whatsapp.apicoid_base_url' => 'https://chat.api.co.id',
+            'whatsapp.access_token' => 'apicoid_live_test_token',
+            'whatsapp.phone_number_id' => 'pn_m2b_001',
+        ]);
+
+        Http::fake([
+            'https://chat.api.co.id/api/v1/public/messages/send' => Http::response([
+                'success' => true,
+                'data' => [
+                    'message_id' => 'wamid.apicoid.12345',
+                ],
+            ], 200),
+        ]);
+
+        $service = app(WhatsAppCloudService::class);
+        $this->assertTrue($service->isConfigured());
+
+        $msg = $service->sendText('08116189779', 'Halo Pak Irwan, tes dari Portal M2B!');
+
+        $this->assertSame('sent', $msg->status);
+        $this->assertSame('wamid.apicoid.12345', $msg->wa_message_id);
+        $this->assertSame('628116189779', $msg->wa_phone);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://chat.api.co.id/api/v1/public/messages/send'
+                && $request->hasHeader('Authorization', 'Bearer apicoid_live_test_token')
+                && $request['phone_number'] === '628116189779'
+                && $request['channel'] === 'whatsapp'
+                && $request['message_type'] === 'text'
+                && $request['content'] === 'Halo Pak Irwan, tes dari Portal M2B!'
+                && $request['whatsapp_phone_number_id'] === 'pn_m2b_001';
+        });
+    }
+
+    public function test_webhook_ingests_apicoid_inbound_echo_and_status_with_hmac_signature(): void
+    {
+        $secret = 'm2b_webhook_secret_2026';
+        config([
+            'whatsapp.enabled' => true,
+            'whatsapp.provider' => 'apicoid',
+            'whatsapp.app_secret' => $secret,
+        ]);
+
+        // 1. Inbound message from customer
+        $inboundPayload = [
+            'event' => 'message.received',
+            'data' => [
+                'channel' => 'whatsapp',
+                'wa_message_id' => 'wamid.in.001',
+                'phone_number' => '628116189779',
+                'sender_name' => 'PT Klien M2B',
+                'message_type' => 'text',
+                'content' => 'Halo M2B, mau tanya tarif impor dari China',
+                'timestamp' => now()->timestamp,
+            ],
+        ];
+        $rawInbound = json_encode($inboundPayload);
+        $sigInbound = hash_hmac('sha256', $rawInbound, $secret);
+
+        $this->postJson('/api/webhooks/whatsapp', $inboundPayload, [
+            'X-Webhook-Signature' => $sigInbound,
+        ])->assertOk()->assertJson(['status' => 'ok', 'processed' => 1]);
+
+        $lead = MoraLeadNotification::where('phone', '628116189779')->first();
+        $this->assertNotNull($lead);
+        $this->assertSame('PT Klien M2B', $lead->name);
+        $this->assertSame(1, WaMessage::where('wa_message_id', 'wamid.in.001')->where('direction', WaMessage::DIRECTION_INBOUND)->count());
+
+        // 2. Coexistence outbound echo from HP Samsung A22
+        $echoPayload = [
+            'event' => 'message.sent',
+            'data' => [
+                'channel' => 'whatsapp',
+                'direction' => 'outbound',
+                'wa_message_id' => 'wamid.out.002',
+                'phone_number' => '628116189779',
+                'message_type' => 'text',
+                'content' => 'Baik Pak, kami bantu hitungkan sekarang.',
+                'timestamp' => now()->timestamp,
+            ],
+        ];
+        $rawEcho = json_encode($echoPayload);
+        $sigEcho = 'sha256=' . hash_hmac('sha256', $rawEcho, $secret);
+
+        $this->postJson('/api/webhooks/whatsapp', $echoPayload, [
+            'X-Hub-Signature-256' => $sigEcho,
+        ])->assertOk()->assertJson(['status' => 'ok', 'processed' => 1]);
+
+        $this->assertSame(1, WaMessage::where('wa_message_id', 'wamid.out.002')->where('direction', WaMessage::DIRECTION_OUTBOUND)->count());
+
+        // 3. Status update delivered/read
+        $statusPayload = [
+            'event' => 'message.status',
+            'data' => [
+                'channel' => 'whatsapp',
+                'wa_message_id' => 'wamid.out.002',
+                'status' => 'read',
+            ],
+        ];
+        $rawStatus = json_encode($statusPayload);
+        $sigStatus = hash_hmac('sha256', $rawStatus, $secret);
+
+        $this->postJson('/api/webhooks/whatsapp', $statusPayload, [
+            'X-Webhook-Signature' => $sigStatus,
+        ])->assertOk()->assertJson(['status' => 'ok', 'processed' => 1]);
+
+        $this->assertSame('read', WaMessage::where('wa_message_id', 'wamid.out.002')->value('status'));
+
+        // 4. Invalid signature rejected with 403
+        $this->postJson('/api/webhooks/whatsapp', $statusPayload, [
+            'X-Webhook-Signature' => 'invalid_sig',
+        ])->assertStatus(403);
+    }
+}

@@ -39,10 +39,14 @@ class WhatsAppWebhookController extends Controller
     public function handle(Request $request)
     {
         $rawBody = $request->getContent();
-        $signature = $request->header('X-Hub-Signature-256');
+        $signature = $request->header('X-Hub-Signature-256')
+            ?? $request->header('X-Webhook-Signature')
+            ?? $request->header('X-Signature-256')
+            ?? $request->header('X-Signature')
+            ?? $request->header('X-Api-Signature');
 
         if (!$this->whatsapp->verifySignature($rawBody, $signature)) {
-            Log::warning('WhatsAppWebhook: invalid X-Hub-Signature-256');
+            Log::warning('WhatsAppWebhook: invalid webhook signature');
             return response()->json(['status' => 'invalid_signature'], 403);
         }
 

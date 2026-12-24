@@ -18,6 +18,10 @@ class WhatsAppCloudService
             return false;
         }
 
+        if (config('whatsapp.provider', 'meta') === 'apicoid') {
+            return true;
+        }
+
         if (filled(config('whatsapp.phone_number_id'))) {
             return true;
         }
@@ -49,7 +53,7 @@ class WhatsAppCloudService
     }
 
     /**
-     * Verifikasi signature HMAC-SHA256 dari header X-Hub-Signature-256 Meta.
+     * Verifikasi signature HMAC-SHA256 dari Meta (X-Hub-Signature-256) maupun Api.co.id (X-Webhook-Signature).
      * Jika WHATSAPP_APP_SECRET tidak diisi, kembalikan true (untuk dev/staging).
      */
     public function verifySignature(string $rawBody, ?string $signatureHeader): bool
@@ -58,12 +62,18 @@ class WhatsAppCloudService
         if ($secret === '') {
             return true;
         }
-        if (empty($signatureHeader) || !str_starts_with($signatureHeader, 'sha256=')) {
+        if (empty($signatureHeader)) {
             return false;
         }
 
-        $expected = 'sha256=' . hash_hmac('sha256', $rawBody, $secret);
-        return hash_equals($expected, $signatureHeader);
+        $provided = trim($signatureHeader);
+        $rawHmac = hash_hmac('sha256', $rawBody, $secret);
+
+        if (str_starts_with($provided, 'sha256=')) {
+            return hash_equals('sha256=' . $rawHmac, $provided);
+        }
+
+        return hash_equals($rawHmac, $provided);
     }
 
     /**
@@ -111,25 +121,45 @@ class WhatsAppCloudService
         }
 
         [$device, $phoneId] = $this->resolveOutboundDevice($lead, $explicitDevice);
-        if ($phoneId === '') {
+        $provider = (string) config('whatsapp.provider', 'meta');
+
+        if ($provider !== 'apicoid' && $phoneId === '') {
             throw new \RuntimeException('Phone Number ID WhatsApp belum dikonfigurasi.');
         }
 
-        $version = config('whatsapp.api_version', 'v21.0');
         $token = config('whatsapp.access_token');
 
-        $response = Http::withToken($token)
-            ->timeout(15)
-            ->post("https://graph.facebook.com/{$version}/{$phoneId}/messages", [
-                'messaging_product' => 'whatsapp',
-                'recipient_type'    => 'individual',
-                'to'                => $normalized,
-                'type'              => 'text',
-                'text'              => [
-                    'preview_url' => false,
-                    'body'        => $body,
-                ],
-            ]);
+        if ($provider === 'apicoid') {
+            $baseUrl = rtrim((string) config('whatsapp.apicoid_base_url', 'https://chat.api.co.id'), '/');
+            $payload = [
+                'phone_number' => $normalized,
+                'channel'      => 'whatsapp',
+                'message_type' => 'text',
+                'content'      => $body,
+            ];
+            if ($phoneId !== '') {
+                $payload['whatsapp_phone_number_id'] = $phoneId;
+            }
+
+            $response = Http::withToken($token)
+                ->acceptJson()
+                ->timeout(15)
+                ->post("{$baseUrl}/api/v1/public/messages/send", $payload);
+        } else {
+            $version = config('whatsapp.api_version', 'v21.0');
+            $response = Http::withToken($token)
+                ->timeout(15)
+                ->post("https://graph.facebook.com/{$version}/{$phoneId}/messages", [
+                    'messaging_product' => 'whatsapp',
+                    'recipient_type'    => 'individual',
+                    'to'                => $normalized,
+                    'type'              => 'text',
+                    'text'              => [
+                        'preview_url' => false,
+                        'body'        => $body,
+                    ],
+                ]);
+        }
 
         $rawResponse = $response->json();
         $waMessageId = null;
@@ -137,7 +167,12 @@ class WhatsAppCloudService
         $errorMessage = null;
 
         if ($response->successful()) {
-            $waMessageId = data_get($rawResponse, 'messages.0.id');
+            $waMessageId = data_get($rawResponse, 'messages.0.id')
+                ?? data_get($rawResponse, 'data.wa_message_id')
+                ?? data_get($rawResponse, 'data.message_id')
+                ?? data_get($rawResponse, 'data.id')
+                ?? data_get($rawResponse, 'message_id')
+                ?? data_get($rawResponse, 'id');
             $status = 'sent';
             if ($device) {
                 $device->update(['last_synced_at' => now()]);
@@ -145,8 +180,10 @@ class WhatsAppCloudService
         } else {
             $status = 'failed';
             $errorMessage = data_get($rawResponse, 'error.message')
-                ?? ('HTTP ' . $response->status() . ' gagal mengirim pesan ke Meta Cloud API.');
+                ?? data_get($rawResponse, 'message')
+                ?? ('HTTP ' . $response->status() . ' gagal mengirim pesan WhatsApp.');
             Log::warning('WhatsAppCloudService::sendText failed', [
+                'provider' => $provider,
                 'to' => $normalized,
                 'phone_number_id' => $phoneId,
                 'status' => $response->status(),
@@ -201,6 +238,10 @@ class WhatsAppCloudService
      */
     public function ingestWebhookPayload(array $payload): int
     {
+        if (empty($payload['entry'])) {
+            return $this->ingestApiCoIdPayload($payload);
+        }
+
         $processed = 0;
 
         foreach (($payload['entry'] ?? []) as $entry) {
@@ -267,6 +308,104 @@ class WhatsAppCloudService
         }
 
         return $processed;
+    }
+
+    /**
+     * Proses payload webhook dari Api.co.id Chat Gateway (WhatsApp Coexistence & Cloud API).
+     */
+    protected function ingestApiCoIdPayload(array $payload): int
+    {
+        $event = strtolower((string) ($payload['event'] ?? $payload['type'] ?? ''));
+        $data = is_array($payload['data'] ?? null) ? $payload['data'] : $payload;
+
+        // Abaikan event non-WhatsApp jika ada (mis. Instagram/Messenger belum dipakai)
+        $channel = strtolower((string) ($data['channel'] ?? $payload['channel'] ?? 'whatsapp'));
+        if ($channel !== '' && $channel !== 'whatsapp') {
+            return 0;
+        }
+
+        // Resolve device jika whatsapp_phone_number_id tersedia
+        $phoneNumberId = data_get($data, 'whatsapp_phone_number_id')
+            ?? data_get($data, 'phone_number_id')
+            ?? data_get($payload, 'whatsapp_phone_number_id');
+        $device = null;
+        if ($phoneNumberId && Schema::hasTable('wa_devices')) {
+            $device = WaDevice::where('phone_number_id', $phoneNumberId)->first();
+            if ($device) {
+                $device->update(['last_synced_at' => now()]);
+            }
+        }
+
+        // 1) Status update event (sent / delivered / read / failed)
+        if (str_contains($event, 'status') || in_array($event, ['message.delivered', 'message.read', 'message.failed'], true)) {
+            $wamid = data_get($data, 'wa_message_id')
+                ?? data_get($data, 'wamid')
+                ?? data_get($data, 'message_id')
+                ?? data_get($data, 'id');
+            $newStatus = data_get($data, 'status')
+                ?? (str_starts_with($event, 'message.') ? substr($event, 8) : null);
+
+            if ($wamid && $newStatus) {
+                $err = data_get($data, 'error_message') ?? data_get($data, 'error.message');
+                WaMessage::where('wa_message_id', $wamid)->update(array_filter([
+                    'status'        => strtolower((string) $newStatus),
+                    'error_message' => $err,
+                ], fn ($v) => $v !== null));
+                return 1;
+            }
+
+            return 0;
+        }
+
+        // 2) Inbound / Outbound Coexistence message event
+        $directionRaw = strtolower((string) ($data['direction'] ?? ''));
+        $isOutbound = in_array($directionRaw, ['outbound', 'outgoing', 'sent'], true)
+            || in_array($event, ['message.sent', 'message.outbound', 'message.echo', 'smb_message_echoes'], true);
+
+        $rawPhone = $isOutbound
+            ? (data_get($data, 'to') ?? data_get($data, 'phone_number') ?? data_get($data, 'customer_phone') ?? data_get($data, 'customer.phone') ?? '')
+            : (data_get($data, 'from') ?? data_get($data, 'phone_number') ?? data_get($data, 'customer_phone') ?? data_get($data, 'customer.phone') ?? data_get($data, 'wa_id') ?? '');
+
+        $phone = $this->normalizePhone((string) $rawPhone);
+        if ($phone === '') {
+            return 0;
+        }
+
+        $wamid = data_get($data, 'wa_message_id')
+            ?? data_get($data, 'wamid')
+            ?? data_get($data, 'message_id')
+            ?? data_get($data, 'id');
+
+        $type = strtolower((string) ($data['message_type'] ?? $data['type'] ?? 'text'));
+        $textBody = (string) (data_get($data, 'content')
+            ?? data_get($data, 'body')
+            ?? data_get($data, 'text.body')
+            ?? data_get($data, 'text')
+            ?? data_get($data, 'caption')
+            ?? '');
+
+        $contactName = data_get($data, 'sender_name')
+            ?? data_get($data, 'contact_name')
+            ?? data_get($data, 'customer.name')
+            ?? data_get($data, 'profile.name');
+
+        $normalizedMsg = [
+            'id'        => $wamid,
+            'from'      => $phone,
+            'to'        => $phone,
+            'type'      => $type,
+            'text'      => ['body' => $textBody],
+            'image'     => ['caption' => $textBody],
+            'document'  => ['filename' => data_get($data, 'filename', 'file'), 'caption' => $textBody],
+            'video'     => ['caption' => $textBody],
+            'timestamp' => is_numeric($data['timestamp'] ?? null) ? (int) $data['timestamp'] : now()->timestamp,
+        ];
+
+        $contactNames = $contactName ? [$phone => (string) $contactName] : [];
+        $direction = $isOutbound ? WaMessage::DIRECTION_OUTBOUND : WaMessage::DIRECTION_INBOUND;
+        $origin = $isOutbound ? WaMessage::ORIGIN_COEXISTENCE_ECHO : WaMessage::ORIGIN_CLOUD_API;
+
+        return $this->storeIncomingOrEchoMessage($normalizedMsg, $contactNames, $direction, $origin, $device) ? 1 : 0;
     }
 
     /**
