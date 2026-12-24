@@ -29,6 +29,13 @@
             </div>
         </div>
         <div class="flex gap-2 flex-wrap justify-end">
+            @if($this->canEdit())
+            <button wire:click="syncFromHrdData" wire:loading.attr="disabled"
+                class="px-3 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-sm rounded-lg transition-colors"
+                title="Tarik rekap absensi Flexi-Time & klaim biaya disetujui dari Portal Karyawan">
+                🔄 Tarik Absensi &amp; Klaim
+            </button>
+            @endif
             @if($this->canCreate())
             <button wire:click="$set('showBulkCreateConfirm', true)"
                 class="px-3 py-2 bg-purple-700 hover:bg-purple-800 text-white text-sm rounded-lg transition-colors">

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Attendance;
 use App\Models\ExpenseClaim;
 use App\Models\LeaveRequest;
+use App\Services\HrdAttendanceCalculator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -67,60 +68,37 @@ class DashboardController extends Controller
             $status = 'absent';
         }
 
+        $eval = app(HrdAttendanceCalculator::class)->evaluateDay(
+            today(),
+            $checkin?->created_at,
+            $checkout?->created_at
+        );
+
         return [
-            'checkin_time'  => $checkin?->created_at?->format('H:i'),
-            'checkout_time' => $checkout?->created_at?->format('H:i'),
-            'status'        => $status,
-            'location_name' => $checkin?->location?->name,
+            'checkin_time'         => $checkin?->created_at?->format('H:i'),
+            'checkout_time'        => $checkout?->created_at?->format('H:i'),
+            'target_checkout_time' => $eval['target_checkout_time'],
+            'flexi_status'         => $eval['status'],
+            'flexi_label'          => $eval['status_label'],
+            'status'               => $status,
+            'location_name'        => $checkin?->location?->name,
         ];
     }
 
     private function buildMonthlySummary($user, Carbon $start, Carbon $end): array
     {
-        $workStart = '08:00';
-        $lateThreshold = '08:15';
-
-        // Total working days in month (Mon-Fri only)
-        $totalDays = 0;
-        $day = $start->copy();
-        while ($day->lte($end)) {
-            if ($day->isWeekday()) {
-                $totalDays++;
-            }
-            $day->addDay();
-        }
-
-        // Days user checked in
-        $checkinDays = Attendance::where('user_id', $user->id)
-            ->whereBetween('created_at', [$start, $end])
-            ->where('type', 'checkin')
-            ->selectRaw('DATE(created_at) as date, MIN(created_at) as first_checkin')
-            ->groupBy('date')
-            ->get();
-
-        $present = $checkinDays->count();
-        $late    = $checkinDays->filter(fn($r) => Carbon::parse($r->first_checkin)->format('H:i') > $lateThreshold)->count();
-        $onTime  = $present - $late;
-
-        // Approved leaves in this month
-        $leaves = LeaveRequest::where('user_id', $user->id)
-            ->where('status', 'approved')
-            ->where(function ($q) use ($start, $end) {
-                $q->whereBetween('start_date', [$start, $end])
-                  ->orWhereBetween('end_date', [$start, $end]);
-            })
-            ->count();
-
-        $absent = max(0, $totalDays - $present - $leaves);
+        $summary = app(HrdAttendanceCalculator::class)->summarizeUserMonth($user, $start);
 
         return [
-            'month'      => $start->format('F Y'),
-            'total_days' => $totalDays,
-            'present'    => $present,
-            'on_time'    => $onTime,
-            'late'       => $late,
-            'leaves'     => $leaves,
-            'absent'     => $absent,
+            'month'        => $start->format('F Y'),
+            'total_days'   => $summary['work_days_elapsed'],
+            'present'      => $summary['present_days'],
+            'on_time'      => $summary['tepat_waktu'] + $summary['flexi_lunas'],
+            'flexi_lunas'  => $summary['flexi_lunas'],
+            'kurang_jam'   => $summary['kurang_jam'],
+            'late'         => $summary['terlambat'],
+            'leaves'       => $summary['leave_days'],
+            'absent'       => $summary['alpha_days'],
         ];
     }
 

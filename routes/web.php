@@ -401,6 +401,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
             Route::get('/jabatan', \App\Livewire\Admin\HRD\JabatanManagement::class)->name('jabatan');
             Route::get('/penggajian', \App\Livewire\Admin\HRD\PayrollPeriodManagement::class)->name('payroll-periods');
             Route::get('/penggajian/{periodId}/slip', \App\Livewire\Admin\HRD\PayrollSlipManagement::class)->name('payroll-slips');
+            Route::get('/laporan-bulanan', \App\Livewire\Admin\HRD\HrdMonthlyReport::class)->name('report');
 
             // Export routes (controller-based)
             Route::get('/penggajian/{periodId}/export-excel', [\App\Http\Controllers\Admin\HRD\PayrollExportController::class, 'exportExcel'])->name('export-excel');

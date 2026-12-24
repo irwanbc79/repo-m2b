@@ -5,8 +5,15 @@ namespace App\Livewire\Staff;
 use App\Models\Attendance;
 use App\Models\AttendanceLocation;
 use App\Models\ActivityLog;
+use App\Models\ClientVisit;
+use App\Models\Employee;
+use App\Models\ExpenseClaim;
+use App\Models\LeaveRequest;
+use App\Models\PayrollSlip;
+use App\Services\HrdAttendanceCalculator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Livewire\Component;
@@ -15,6 +22,9 @@ use Livewire\WithFileUploads;
 class AttendanceCheckin extends Component
 {
     use WithFileUploads;
+
+    // Tab Hub Karyawan (ESS)
+    public string $activeTab = 'absensi'; // absensi | cuti | klaim | kunjungan | slip
 
     public $latitude = null;
     public $longitude = null;
@@ -28,17 +38,53 @@ class AttendanceCheckin extends Component
 
     public $todayCheckin = null;
     public $todayCheckout = null;
+    public array $todayFlexi = [];
+    public array $monthlySummary = [];
+    public int $leaveRemaining = 12;
     public $recentHistory = [];
     public $activeLocations = [];
 
+    // Form Cuti & Izin
+    public string $leaveType = 'cuti';
+    public string $leaveStartDate = '';
+    public string $leaveEndDate = '';
+    public string $leaveReason = '';
+    public $leaveDocument = null;
+
+    // Form Klaim Biaya
+    public string $expenseCategory = 'travel';
+    public string $expenseAmount = '';
+    public string $expenseDescription = '';
+    public $expenseReceipt = null;
+
+    // Form Kunjungan Klien
+    public string $visitClientName = '';
+    public string $visitNotes = '';
+    public $visitPhoto = null;
+
+    public $myLeaves = [];
+    public $myExpenses = [];
+    public $myVisits = [];
+    public $mySlips = [];
+
     public function mount()
     {
+        $this->leaveStartDate = now()->toDateString();
+        $this->leaveEndDate = now()->toDateString();
         $this->loadData();
+    }
+
+    public function setTab(string $tab): void
+    {
+        if (in_array($tab, ['absensi', 'cuti', 'klaim', 'kunjungan', 'slip'], true)) {
+            $this->activeTab = $tab;
+        }
     }
 
     public function loadData()
     {
-        $userId = Auth::id();
+        $user = Auth::user();
+        $userId = $user->id;
         $today = Carbon::today();
 
         $this->todayCheckin = Attendance::with('location')
@@ -55,6 +101,14 @@ class AttendanceCheckin extends Component
             ->latest()
             ->first();
 
+        $calc = app(HrdAttendanceCalculator::class);
+        $this->todayFlexi = $calc->evaluateDay(
+            $today,
+            $this->todayCheckin?->created_at,
+            $this->todayCheckout?->created_at
+        );
+        $this->monthlySummary = $calc->summarizeUserMonth($user, now()->startOfMonth());
+
         $this->recentHistory = Attendance::with('location')
             ->where('user_id', $userId)
             ->orderBy('created_at', 'desc')
@@ -62,6 +116,128 @@ class AttendanceCheckin extends Component
             ->get();
 
         $this->activeLocations = AttendanceLocation::active()->get();
+
+        // Data ESS: Cuti, Klaim, Kunjungan, Slip Gaji
+        if (Schema::hasTable('leave_requests')) {
+            $this->myLeaves = LeaveRequest::where('user_id', $userId)->latest()->take(15)->get();
+            $usedAnnual = LeaveRequest::where('user_id', $userId)
+                ->where('type', 'cuti')
+                ->where('status', 'approved')
+                ->whereYear('start_date', now()->year)
+                ->get()
+                ->sum(fn ($l) => $l->start_date->diffInDays($l->end_date) + 1);
+            $this->leaveRemaining = max(0, 12 - (int) $usedAnnual);
+        }
+
+        if (Schema::hasTable('expense_claims')) {
+            $this->myExpenses = ExpenseClaim::where('user_id', $userId)->latest()->take(15)->get();
+        }
+
+        if (Schema::hasTable('client_visits')) {
+            $this->myVisits = ClientVisit::where('user_id', $userId)->orderByDesc('visited_at')->take(15)->get();
+        }
+
+        if (Schema::hasTable('employees') && Schema::hasTable('payroll_slips')) {
+            $emp = Employee::where('user_id', $userId)->first();
+            $this->mySlips = $emp
+                ? PayrollSlip::with('period')
+                    ->where('employee_id', $emp->id)
+                    ->whereHas('period', fn ($q) => $q->whereIn('status', ['approved', 'paid']))
+                    ->latest('id')
+                    ->take(12)
+                    ->get()
+                : collect();
+        }
+    }
+
+    public function submitLeaveRequest(): void
+    {
+        $this->validate([
+            'leaveType'      => 'required|in:cuti,izin,sakit',
+            'leaveStartDate' => 'required|date',
+            'leaveEndDate'   => 'required|date|after_or_equal:leaveStartDate',
+            'leaveReason'    => 'required|string|min:5|max:500',
+            'leaveDocument'  => 'nullable|file|max:5120',
+        ], [
+            'leaveReason.required' => 'Alasan cuti/izin wajib diisi.',
+        ]);
+
+        $docPath = $this->leaveDocument
+            ? $this->leaveDocument->store('hrd/leaves', 'public')
+            : null;
+
+        LeaveRequest::create([
+            'user_id'       => Auth::id(),
+            'type'          => $this->leaveType,
+            'start_date'    => $this->leaveStartDate,
+            'end_date'      => $this->leaveEndDate,
+            'reason'        => trim($this->leaveReason),
+            'document_path' => $docPath,
+            'status'        => 'pending',
+        ]);
+
+        $this->reset(['leaveReason', 'leaveDocument']);
+        $this->loadData();
+        session()->flash('success', 'Pengajuan Cuti/Izin berhasil dikirim dan menunggu persetujuan HRD/Direktur.');
+    }
+
+    public function submitExpenseClaim(): void
+    {
+        $this->validate([
+            'expenseCategory'    => 'required|in:travel,meal,hotel,supplies,other',
+            'expenseAmount'      => 'required|numeric|min:1000',
+            'expenseDescription' => 'required|string|min:3|max:500',
+            'expenseReceipt'     => 'nullable|file|max:5120',
+        ], [
+            'expenseAmount.required'      => 'Nominal klaim wajib diisi.',
+            'expenseDescription.required' => 'Keterangan klaim wajib diisi.',
+        ]);
+
+        $receiptPath = $this->expenseReceipt
+            ? $this->expenseReceipt->store('hrd/expenses', 'public')
+            : null;
+
+        ExpenseClaim::create([
+            'user_id'      => Auth::id(),
+            'category'     => $this->expenseCategory,
+            'amount'       => (float) $this->expenseAmount,
+            'description'  => trim($this->expenseDescription),
+            'receipt_path' => $receiptPath,
+            'status'       => 'pending',
+        ]);
+
+        $this->reset(['expenseAmount', 'expenseDescription', 'expenseReceipt']);
+        $this->loadData();
+        session()->flash('success', 'Klaim biaya berhasil dikirim dan menunggu persetujuan Finance/Direktur.');
+    }
+
+    public function submitClientVisit(): void
+    {
+        $this->validate([
+            'visitClientName' => 'required|string|min:2|max:200',
+            'visitNotes'      => 'nullable|string|max:500',
+            'visitPhoto'      => 'nullable|image|max:5120',
+        ], [
+            'visitClientName.required' => 'Nama klien / instansi tujuan wajib diisi.',
+        ]);
+
+        $photoPath = $this->visitPhoto
+            ? $this->visitPhoto->store('hrd/visits', 'public')
+            : null;
+
+        ClientVisit::create([
+            'user_id'     => Auth::id(),
+            'client_name' => trim($this->visitClientName),
+            'latitude'    => (float) ($this->latitude ?? 0),
+            'longitude'   => (float) ($this->longitude ?? 0),
+            'photo_path'  => $photoPath,
+            'notes'       => trim($this->visitNotes) ?: null,
+            'visited_at'  => now(),
+        ]);
+
+        $this->reset(['visitClientName', 'visitNotes', 'visitPhoto']);
+        $this->loadData();
+        session()->flash('success', 'Check-in Kunjungan Klien berhasil dicatat.');
     }
 
     public function setCoordinates($lat, $lng)

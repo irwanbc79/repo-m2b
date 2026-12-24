@@ -517,10 +517,29 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 <a href="{{ route('staff.attendance') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('staff.attendance') ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📍</span><span class="sb-txt">Presensi / Absensi Saya</span></a>
 
                 @if(auth()->user()->hasRole(['admin', 'super_admin', 'director', 'finance']))
+                @php
+                    $pendingLeaveCount = \Illuminate\Support\Facades\Schema::hasTable('leave_requests')
+                        ? \App\Models\LeaveRequest::where('status', 'pending')->count() : 0;
+                    $pendingExpenseCount = \Illuminate\Support\Facades\Schema::hasTable('expense_claims')
+                        ? \App\Models\ExpenseClaim::where('status', 'pending')->count() : 0;
+                @endphp
+                <a href="{{ route('admin.hrd.report') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.report') ? 'bg-gradient-to-r from-indigo-600 to-blue-600 text-white shadow-md shadow-indigo-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Laporan HRD Bulanan</span></a>
+                <a href="{{ route('admin.leaves.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.leaves*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}">
+                    <span class="flex-1"><span class="sb-ico">🏖️</span><span class="sb-txt">Approval Cuti &amp; Izin</span></span>
+                    @if($pendingLeaveCount > 0)
+                        <span class="sb-badge ml-2 min-w-5 h-5 px-1.5 bg-amber-500 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-xs">{{ $pendingLeaveCount }}</span>
+                    @endif
+                </a>
+                <a href="{{ route('admin.expenses.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.expenses*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}">
+                    <span class="flex-1"><span class="sb-ico">🧾</span><span class="sb-txt">Approval Klaim Biaya</span></span>
+                    @if($pendingExpenseCount > 0)
+                        <span class="sb-badge ml-2 min-w-5 h-5 px-1.5 bg-amber-500 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-xs">{{ $pendingExpenseCount }}</span>
+                    @endif
+                </a>
                 <a href="{{ route('admin.hrd.employees') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.employees') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">👥</span><span class="sb-txt">Karyawan</span></a>
                 <a href="{{ route('admin.hrd.jabatan') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.jabatan') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🏷️</span><span class="sb-txt">Jabatan</span></a>
                 <a href="{{ route('admin.hrd.payroll-periods') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.payroll*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Penggajian</span></a>
-                <a href="{{ route('admin.attendance.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.attendance*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Rekap Absensi Mobile</span></a>
+                <a href="{{ route('admin.attendance.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.attendance*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">Log Absensi Harian</span></a>
                 <a href="{{ route('admin.visits') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.visits') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🚗</span><span class="sb-txt">Kunjungan Karyawan</span></a>
                 @endif
                 @endunless

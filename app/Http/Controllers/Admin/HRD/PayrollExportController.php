@@ -162,13 +162,19 @@ class PayrollExportController extends Controller
     }
 
     /**
-     * Export PDF slip gaji per karyawan.
+     * Export PDF slip gaji per karyawan (HRD/Admin/Finance/Direktur atau karyawan pemilik slip sendiri).
      */
     public function exportPdfSlip(int $slipId)
     {
-        $this->authorizeExport();
-
         $slip = PayrollSlip::with(['employee.jabatan', 'period', 'deductionItems'])->findOrFail($slipId);
+        $user = Auth::user();
+        $isOwnPublishedSlip = $user
+            && (int) ($slip->employee?->user_id) === (int) $user->id
+            && in_array($slip->period?->status, ['approved', 'paid'], true);
+
+        if (!$isOwnPublishedSlip) {
+            $this->authorizeExport();
+        }
 
         $pdf = Pdf::loadView('admin.hrd.pdf-slip', compact('slip'))
             ->setPaper('a4', 'portrait')

@@ -8,6 +8,8 @@ use App\Models\PayrollPeriod;
 use App\Models\PayrollSlip;
 use App\Models\PayrollDeductionItem;
 use App\Models\Employee;
+use App\Services\HrdAttendanceCalculator;
+use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 
 class PayrollSlipManagement extends Component
@@ -267,6 +269,60 @@ class PayrollSlipManagement extends Component
 
         $this->showBulkCreateConfirm = false;
         session()->flash('success', "{$count} slip gaji berhasil dibuat untuk karyawan aktif.");
+    }
+
+    /**
+     * Tarik rekap kehadiran Flexi-Time & klaim biaya disetujui dari Portal Karyawan ke catatan & tunjangan slip gaji.
+     */
+    public function syncFromHrdData(): void
+    {
+        abort_unless($this->canEdit(), 403);
+
+        $monthStart = Carbon::create($this->period->tahun, $this->period->bulan, 1)->startOfMonth();
+        $calculator = app(HrdAttendanceCalculator::class);
+
+        $slips = PayrollSlip::with('employee.user')
+            ->where('period_id', $this->periodId)
+            ->get();
+
+        $synced = 0;
+        foreach ($slips as $slip) {
+            $user = $slip->employee?->user;
+            if (!$user) {
+                continue;
+            }
+
+            $s = $calculator->summarizeUserMonth($user, $monthStart);
+            $summaryLine = sprintf(
+                '[HRD %s] Hadir: %d (Tepat: %d, Flexi: %d, Kurang: %d/%dm, Telat>09:00: %d/%dm) | Cuti: %d | Alpha: %d | Klaim: Rp %s',
+                $monthStart->format('m/Y'),
+                $s['present_days'],
+                $s['tepat_waktu'],
+                $s['flexi_lunas'],
+                $s['kurang_jam'],
+                $s['total_deficit_minutes'],
+                $s['terlambat'],
+                $s['total_late_minutes'],
+                $s['leave_days'],
+                $s['alpha_days'],
+                number_format($s['approved_expenses_total'], 0, ',', '.')
+            );
+
+            // Hapus baris [HRD ...] sebelumnya agar idempotent jika tombol diklik ulang
+            $existingNotes = preg_replace('/^\[HRD [^\]]+\].*(?:\r?\n)?/m', '', (string) $slip->catatan);
+            $slip->catatan = trim($summaryLine . ($existingNotes !== '' ? "\n" . trim($existingNotes) : ''));
+
+            // Jika tunjangan_lainnya masih 0 dan ada klaim disetujui, isi otomatis sebagai reimbursement
+            if ((float) $slip->tunjangan_lainnya == 0 && $s['approved_expenses_total'] > 0) {
+                $slip->tunjangan_lainnya = $s['approved_expenses_total'];
+            }
+
+            $slip->save();
+            $slip->syncTotal();
+            $synced++;
+        }
+
+        session()->flash('success', "Berhasil sinkronisasi rekap Flexi-Time & klaim biaya ke {$synced} slip gaji.");
     }
 
     public function closeModal(): void
