@@ -93,7 +93,7 @@
     {{-- Posisi ditulis inline, BUKAN lewat class Tailwind: build v4 di project
          ini tidak meng-generate bottom-24/right-6 (terverifikasi nol di
          public/build), sehingga panel akan melayang tanpa posisi. --}}
-    <div class="bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden"
+    <div class="m2b-internal-chat-panel bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden"
          style="position: fixed; bottom: 6rem; right: 1.5rem; z-index: 9000;
                 width: 22rem; max-width: calc(100vw - 3rem);
                 height: 30rem; max-height: calc(100vh - 8rem);"
@@ -456,7 +456,7 @@
 
     {{-- ══════════ TOMBOL MENGAMBANG ══════════ --}}
     <button wire:click="toggle"
-        class="w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-2xl flex items-center justify-center transition"
+        class="m2b-internal-chat-fab w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-2xl flex items-center justify-center transition"
         style="position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 9000;"
         title="Chat Internal">
         <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -501,6 +501,24 @@
             animation: sorotPesanAnim 1s ease-in-out 2 !important;
             position: relative;
             z-index: 20;
+        }
+        @media (max-width: 1023px) {
+            .m2b-internal-chat-fab {
+                bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px)) !important;
+                right: 0.85rem !important;
+                width: 2.85rem !important;
+                height: 2.85rem !important;
+            }
+            .m2b-internal-chat-fab svg {
+                width: 1.25rem !important;
+                height: 1.25rem !important;
+            }
+            .m2b-internal-chat-panel {
+                bottom: calc(8.6rem + env(safe-area-inset-bottom, 0px)) !important;
+                right: 0.75rem !important;
+                max-width: calc(100vw - 1.5rem) !important;
+                max-height: calc(100dvh - 11rem) !important;
+            }
         }
     </style>
 

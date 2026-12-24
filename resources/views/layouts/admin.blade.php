@@ -22,7 +22,7 @@
     {{-- PWA / Add to Home Screen (iPhone & Android) --}}
     <link rel="manifest" href="{{ asset('manifest.json') }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta name="apple-mobile-web-app-title" content="M2B Portal">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0F2C59">
@@ -169,6 +169,15 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
 
     .m2b-mobile-mode-box {
         display: block;
+    }
+
+    /* Ruang aman di atas header iPhone (Dynamic Island / status bar PWA) */
+    main > header {
+        padding-top: env(safe-area-inset-top, 0px) !important;
+        min-height: calc(3.75rem + env(safe-area-inset-top, 0px)) !important;
+        height: auto !important;
+        padding-left: 0.875rem !important;
+        padding-right: 0.875rem !important;
     }
 
     /* Ruang aman di bawah konten agar tidak tertutup bottom nav */
