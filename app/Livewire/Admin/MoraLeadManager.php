@@ -790,6 +790,13 @@ class MoraLeadManager extends Component
         return response()->stream($callback, 200, $headers);
     }
 
+    public function syncWaConversations(): void
+    {
+        $count = app(WhatsAppCloudService::class)->syncConversationsFromApiCoId(30);
+        $this->refreshStats();
+        session()->flash('message', "Sinkronisasi selesai: {$count} percakapan & nama kontak WA diperbarui.");
+    }
+
     public function exportCsv()
     {
         $query = MoraLeadNotification::query()
@@ -855,7 +862,12 @@ class MoraLeadManager extends Component
                   ->orWhere('phone', 'like', "%{$this->search}%");
             }))
             ->when($this->filter !== 'all', function ($q) {
-                if ($this->filter === 'unread') {
+                if ($this->filter === 'whatsapp') {
+                    $q->where(function ($w) {
+                        $w->where('source', 'whatsapp_direct')
+                          ->orWhereNotNull('last_wa_message_at');
+                    });
+                } elseif ($this->filter === 'unread') {
                     $q->whereNull('read_at');
                 } elseif ($this->filter === 'followup') {
                     $q->whereNotNull('follow_up_at')->whereNotIn('status', ['won', 'lost']);
@@ -877,7 +889,7 @@ class MoraLeadManager extends Component
             ->when($this->filterDevice !== '', function ($q) {
                 $q->where('wa_device_id', $this->filterDevice);
             })
-            ->latest();
+            ->orderByRaw('COALESCE(last_wa_message_at, created_at) DESC');
 
         $leads = $query->withCount('waMessages')->paginate(15);
         $salesReps = User::orderBy('name')->get(['id', 'name', 'role', 'roles']);

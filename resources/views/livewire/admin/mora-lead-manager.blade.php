@@ -269,6 +269,7 @@
             <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
                 @foreach([
                     'all' => 'Semua',
+                    'whatsapp' => '💬 Chat WA',
                     'unread' => 'Belum Dibaca',
                     'new' => 'Baru',
                     'contacted' => 'Hubungi',
@@ -345,12 +346,22 @@
                         <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Live 2-Arah</span>
                     @endif
                 </div>
-                @if($totalUnread > 0)
-                    <button wire:click="markAllRead" wire:confirm="Tandai semua lead sebagai sudah dibaca?"
-                        class="text-[11px] text-indigo-600 hover:text-indigo-800 font-bold transition shrink-0">
-                        ✓ Baca Semua
-                    </button>
-                @endif
+                <div class="flex items-center gap-2 shrink-0">
+                    @if($waCloudConfigured && config('whatsapp.provider') === 'apicoid')
+                        <button type="button" wire:click="syncWaConversations" wire:loading.attr="disabled"
+                            title="Sinkronkan nama kontak & percakapan terbaru dari Api.co.id"
+                            class="text-[11px] text-emerald-700 hover:text-emerald-900 font-bold transition">
+                            <span wire:loading.remove wire:target="syncWaConversations">🔄 Sync</span>
+                            <span wire:loading wire:target="syncWaConversations">...</span>
+                        </button>
+                    @endif
+                    @if($totalUnread > 0)
+                        <button wire:click="markAllRead" wire:confirm="Tandai semua lead sebagai sudah dibaca?"
+                            class="text-[11px] text-indigo-600 hover:text-indigo-800 font-bold transition">
+                            ✓ Baca Semua
+                        </button>
+                    @endif
+                </div>
             </div>
 
             <div class="flex-1 overflow-y-auto divide-y divide-slate-100">

@@ -209,7 +209,10 @@ class WhatsAppCloudService
         ]);
 
         if ($lead && $status !== 'failed') {
-            $updates = ['last_wa_message_at' => now()];
+            $updates = [
+                'last_wa_message_at' => now(),
+                'summary'            => \Illuminate\Support\Str::limit($body, 250),
+            ];
             if (!$lead->first_responded_at) {
                 $updates['first_responded_at'] = now();
             }
@@ -350,7 +353,10 @@ class WhatsAppCloudService
         ]);
 
         if ($lead && $status !== 'failed') {
-            $updates = ['last_wa_message_at' => now()];
+            $updates = [
+                'last_wa_message_at' => now(),
+                'summary'            => \Illuminate\Support\Str::limit($displayBody, 250),
+            ];
             if (!$lead->first_responded_at) {
                 $updates['first_responded_at'] = now();
             }
@@ -630,8 +636,14 @@ class WhatsAppCloudService
 
         $contactName = data_get($data, 'sender_name')
             ?? data_get($data, 'contact_name')
+            ?? data_get($data, 'customer_name')
+            ?? data_get($data, 'push_name')
             ?? data_get($data, 'customer.name')
             ?? data_get($data, 'profile.name');
+
+        if (empty($contactName) && config('whatsapp.provider', 'meta') === 'apicoid') {
+            $contactName = $this->fetchApiCoIdCustomerName($phone);
+        }
 
         $mediaUrl = data_get($data, 'media_url')
             ?? data_get($data, 'media.url')
@@ -755,7 +767,10 @@ class WhatsAppCloudService
         ]);
 
         if ($lead) {
-            $updates = ['last_wa_message_at' => $timestamp];
+            $updates = [
+                'last_wa_message_at' => $timestamp,
+                'summary'            => \Illuminate\Support\Str::limit($body, 250),
+            ];
             if ($device && !$lead->wa_device_id) {
                 $updates['wa_device_id'] = $device->id;
             }
@@ -845,10 +860,6 @@ class WhatsAppCloudService
             return $existing;
         }
 
-        if ($direction !== WaMessage::DIRECTION_INBOUND) {
-            return null;
-        }
-
         return MoraLeadNotification::create([
             'name'               => $resolvedName,
             'company'            => $resolvedCompany,
@@ -858,10 +869,101 @@ class WhatsAppCloudService
             'score'              => 'warm',
             'service_interest'   => 'consultation',
             'summary'            => \Illuminate\Support\Str::limit($firstMessage, 250),
-            'status'             => 'new',
+            'status'             => $direction === WaMessage::DIRECTION_OUTBOUND ? 'contacted' : 'new',
             'assigned_to'        => $device?->user_id,
             'wa_device_id'       => $device?->id,
             'last_wa_message_at' => now(),
         ]);
+    }
+
+    /**
+     * Ambil nama kontak profil WA dari Api.co.id jika webhook tidak menyertakan nama.
+     */
+    public function fetchApiCoIdCustomerName(string $normalizedPhone): ?string
+    {
+        $token = (string) config('whatsapp.access_token', '');
+        if ($token === '' || $normalizedPhone === '') {
+            return null;
+        }
+        try {
+            $baseUrl = rtrim((string) config('whatsapp.apicoid_base_url', 'https://chat.api.co.id'), '/');
+            $resp = Http::withToken($token)->acceptJson()->timeout(3)
+                ->get("{$baseUrl}/api/v1/public/customers/{$normalizedPhone}");
+            if ($resp->successful()) {
+                $name = trim((string) (data_get($resp->json(), 'data.name') ?? data_get($resp->json(), 'name') ?? ''));
+                if ($name !== '' && $name !== $normalizedPhone) {
+                    return $name;
+                }
+            }
+        } catch (\Throwable $e) {
+            // abaikan agar tidak memblokir webhook
+        }
+        return null;
+    }
+
+    /**
+     * Tarik daftar percakapan terbaru dari Api.co.id untuk menyinkronkan nama kontak & percakapan yang terlewat.
+     */
+    public function syncConversationsFromApiCoId(int $limit = 30): int
+    {
+        if (config('whatsapp.provider', 'meta') !== 'apicoid' || !$this->isConfigured()) {
+            return 0;
+        }
+
+        $baseUrl = rtrim((string) config('whatsapp.apicoid_base_url', 'https://chat.api.co.id'), '/');
+        $token = (string) config('whatsapp.access_token', '');
+        $resp = Http::withToken($token)->acceptJson()->timeout(15)
+            ->get("{$baseUrl}/api/v1/public/conversations", ['limit' => $limit]);
+
+        if (!$resp->successful()) {
+            return 0;
+        }
+
+        $synced = 0;
+        $tz = config('app.timezone', 'Asia/Jakarta');
+
+        foreach ((array) data_get($resp->json(), 'data', []) as $conv) {
+            $phone = $this->normalizePhone((string) ($conv['phone_number'] ?? ''));
+            if ($phone === '') {
+                continue;
+            }
+            $name = trim((string) ($conv['name'] ?? ''));
+            $last = is_array($conv['last_message'] ?? null) ? $conv['last_message'] : null;
+            $lastContent = (string) ($last['content'] ?? '');
+            $lastType = strtolower((string) ($last['message_type'] ?? 'text'));
+            if ($lastContent === '' && $lastType !== 'text') {
+                $lastContent = '[' . strtoupper($lastType) . ']';
+            }
+            $lastDir = strtoupper((string) ($last['direction'] ?? 'INBOUND')) === 'OUTBOUND'
+                ? WaMessage::DIRECTION_OUTBOUND
+                : WaMessage::DIRECTION_INBOUND;
+            $lastTs = !empty($last['timestamp'])
+                ? Carbon::parse($last['timestamp'])->timezone($tz)
+                : (!empty($conv['updated_at']) ? Carbon::parse($conv['updated_at'])->timezone($tz) : now($tz));
+
+            $lead = $this->findOrCreateLeadByPhone(
+                $phone,
+                $name !== '' && $name !== $phone ? $name : null,
+                $lastContent ?: 'Percakapan WhatsApp',
+                $lastDir
+            );
+
+            if ($lead) {
+                $updates = [];
+                if ($name !== '' && $name !== $phone && str_starts_with((string) $lead->name, 'Prospek WA ')) {
+                    $updates['name'] = $name;
+                }
+                if ($lastContent !== '' && (!$lead->last_wa_message_at || $lastTs->gte($lead->last_wa_message_at))) {
+                    $updates['summary'] = \Illuminate\Support\Str::limit($lastContent, 250);
+                    $updates['last_wa_message_at'] = $lastTs;
+                }
+                if (!empty($updates)) {
+                    $lead->update($updates);
+                }
+                $synced++;
+            }
+        }
+
+        return $synced;
     }
 }
