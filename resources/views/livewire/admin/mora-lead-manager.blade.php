@@ -442,11 +442,46 @@
                                     </div>
                                 @endif
                                 <div wire:loading wire:target="waAttachment" class="text-[11px] text-emerald-700 font-semibold">Mengunggah lampiran...</div>
-                                <div class="flex items-end gap-2">
-                                    <label title="Lampirkan gambar / PDF / dokumen" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition shrink-0 flex items-center justify-center">
+                                <div class="flex items-end gap-2 relative" x-data="{ showEmoji: false }">
+                                    <label title="Lampirkan gambar / PDF / dokumen / stiker" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition shrink-0 flex items-center justify-center">
                                         📎
                                         <input type="file" wire:model="waAttachment" class="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.zip">
                                     </label>
+
+                                    {{-- Tombol Emoji & Quick Reaction Picker --}}
+                                    <div class="relative shrink-0">
+                                        <button type="button" @click="showEmoji = !showEmoji" title="Pilih Emoji & Respon Cepat"
+                                            class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center">
+                                            😊
+                                        </button>
+                                        <div x-show="showEmoji" @click.away="showEmoji = false" style="display: none; bottom: 48px; left: 0; width: 270px; z-index: 40;"
+                                             class="absolute bg-white border border-slate-200 rounded-2xl shadow-xl p-3 space-y-2.5">
+                                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Emoji Populer</p>
+                                            <div class="grid grid-cols-6 gap-1">
+                                                @foreach(['🙏','🙏🏻','👍','👍🏻','👌','🤝','😊','😁','✅','📦','🚢','✈️','🚛','📄','🧾','💰','⏰','📍','📞','🔥','🎉','💪','⭐','❤️'] as $em)
+                                                    <button type="button"
+                                                        @click="$wire.set('waReplyText', ($wire.waReplyText || '') + '{{ $em }}'); showEmoji = false;"
+                                                        class="text-lg hover:bg-slate-100 rounded-lg p-1 transition text-center">{{ $em }}</button>
+                                                @endforeach
+                                            </div>
+                                            <div class="pt-2 border-t border-slate-100 space-y-1">
+                                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Balasan Cepat</p>
+                                                @foreach([
+                                                    'Siap Pak/Bu, segera kami proses 🙏',
+                                                    'Baik, terima kasih infonya 👍',
+                                                    'Mohon ditunggu sebentar ya Pak/Bu ⏰',
+                                                    'Dokumen sudah kami terima dengan baik 📄✅'
+                                                ] as $quickTxt)
+                                                    <button type="button"
+                                                        @click="$wire.set('waReplyText', '{{ $quickTxt }}'); showEmoji = false;"
+                                                        class="w-full text-left text-[11px] text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 px-2 py-1.5 rounded-lg transition truncate">
+                                                        {{ $quickTxt }}
+                                                    </button>
+                                                @endforeach
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <textarea wire:model="waReplyText" rows="2"
                                         x-on:keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); $wire.sendWaReply(); }"
                                         placeholder="Ketik balasan WhatsApp ke {{ $selectedLead->name }}..."
