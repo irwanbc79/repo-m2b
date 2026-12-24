@@ -791,7 +791,46 @@ class WhatsAppCloudService
             $lead->update($updates);
         }
 
+        // Kirim notifikasi real-time ke seluruh staf (Web Push iPhone/PWA + Alert Grup Telegram)
+        if ($direction === WaMessage::DIRECTION_INBOUND) {
+            $this->dispatchIncomingStaffAlerts(
+                $lead,
+                $lead?->name ?: ($contactName ?: ('+' . $phone)),
+                $phone,
+                $body
+            );
+        }
+
         return true;
+    }
+
+    protected function dispatchIncomingStaffAlerts(
+        ?MoraLeadNotification $lead,
+        string $senderName,
+        string $phone,
+        string $body
+    ): void {
+        $preview = \Illuminate\Support\Str::limit(trim($body) !== '' ? $body : '[Pesan Media]', 140);
+        $targetUrl = '/admin/mora-leads' . ($lead ? '?lead=' . $lead->id : '');
+
+        try {
+            $unreadCount = MoraLeadNotification::whereNull('read_at')->count();
+            app(WebPushService::class)->sendToInternalStaff([
+                'title'       => '💬 WA M2B: ' . $senderName,
+                'body'        => $preview,
+                'url'         => $targetUrl,
+                'tag'         => 'm2b-wa-' . ($lead?->id ?? $phone),
+                'badge_count' => max(1, $unreadCount),
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsAppCloudService WebPush alert failed: ' . $e->getMessage());
+        }
+
+        try {
+            app(TelegramAlertService::class)->notifyIncomingWhatsApp($lead, $senderName, $phone, $body);
+        } catch (\Throwable $e) {
+            Log::warning('WhatsAppCloudService Telegram alert failed: ' . $e->getMessage());
+        }
     }
 
     protected function extractBodyText(array $msgData, string $type): string

@@ -220,8 +220,20 @@
         </div>
     </div>
     @else
-    {{-- Executive Minimalist KPI Strip (Compact & Calm) --}}
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <style>
+        @media (max-width: 1023px) {
+            .mora-mobile-hide { display: none !important; }
+            .mora-workspace { height: calc(100dvh - 175px) !important; min-height: 460px !important; }
+            .mora-col-list { flex: 1 1 100% !important; width: 100% !important; }
+            .mora-back-btn { display: inline-flex !important; }
+        }
+        @media (min-width: 1024px) {
+            .mora-back-btn { display: none !important; }
+        }
+    </style>
+
+    {{-- Executive Minimalist KPI Strip (Compact & Calm — sembunyi di mobile saat chat dibuka) --}}
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 {{ $selectedLead ? 'mora-mobile-hide' : '' }}">
         <button type="button" wire:click="setFilter('new')"
             class="text-left bg-white rounded-2xl border p-3.5 shadow-sm transition hover:shadow-md flex items-center justify-between gap-3 {{ $filter === 'new' ? 'border-indigo-500 ring-2 ring-indigo-100' : 'border-slate-200' }}">
             <div class="min-w-0">
@@ -262,8 +274,8 @@
         </div>
     </div>
 
-    {{-- Clean Single-Card Filter & Action Toolbar --}}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 space-y-2.5">
+    {{-- Clean Single-Card Filter & Action Toolbar (sembunyi di mobile saat chat dibuka) --}}
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm px-4 py-3 space-y-2.5 {{ $selectedLead ? 'mora-mobile-hide' : '' }}">
         <div class="flex flex-wrap items-center justify-between gap-2.5">
             {{-- Stage Filter Pills --}}
             <div class="flex items-center gap-1.5 overflow-x-auto pb-0.5">
@@ -335,10 +347,10 @@
     </div>
 
     {{-- Main 3-Column WhatsApp CRM Workspace (inline flex agar 100% stabil tanpa bergantung class col-span baru) --}}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:flex-row" style="height: calc(100vh - 255px); min-height: 600px;">
+    <div class="mora-workspace bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:flex-row" style="height: calc(100vh - 255px); min-height: 600px;">
 
-        {{-- COLUMN 1: Compact Conversation & Lead List (340px fixed on desktop) --}}
-        <div class="border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-hidden bg-white shrink-0 w-full lg:w-auto" style="flex: 0 0 340px; max-width: 100%;">
+        {{-- COLUMN 1: Compact Conversation & Lead List (340px fixed on desktop, full-screen on mobile when no chat open) --}}
+        <div class="mora-col-list border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-hidden bg-white shrink-0 w-full lg:w-auto {{ $selectedLead ? 'mora-mobile-hide' : '' }}" style="flex: 0 0 340px; max-width: 100%;">
             <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
                     <span class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Percakapan</span>
@@ -449,8 +461,8 @@
             </div>
         </div>
 
-        {{-- COLUMN 2 & 3: Live WhatsApp Chat + CRM Sidebar (flex: 1 fills all remaining width) --}}
-        <div class="flex flex-col overflow-hidden bg-slate-50" style="flex: 1 1 0%; min-width: 0;">
+        {{-- COLUMN 2 & 3: Live WhatsApp Chat + CRM Sidebar (flex: 1 fills all remaining width; hidden on mobile until chat selected) --}}
+        <div class="flex flex-col overflow-hidden bg-slate-50 {{ !$selectedLead ? 'mora-mobile-hide' : '' }}" style="flex: 1 1 0%; min-width: 0;">
             @if(!$selectedLead)
                 {{-- Empty State / Executive Monitor --}}
                 <div class="flex-1 overflow-y-auto p-6 flex flex-col justify-center max-w-2xl mx-auto w-full space-y-5">
@@ -498,8 +510,12 @@
                 </div>
             @else
                 {{-- Top Contact Header Bar --}}
-                <div class="px-5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-                    <div class="flex items-center gap-3 min-w-0">
+                <div class="px-4 lg:px-5 py-3 bg-white border-b border-slate-200 flex items-center justify-between gap-2.5 shrink-0">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <button type="button" wire:click="closeDetail" aria-label="Kembali ke daftar chat"
+                            class="mora-back-btn items-center justify-center w-8 h-8 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-black text-base shrink-0">
+                            ←
+                        </button>
                         <div class="w-10 h-10 rounded-full bg-slate-900 text-white flex items-center justify-center text-xs font-black shrink-0">
                             {{ strtoupper(substr(preg_replace('/[^A-Za-z0-9]/', '', $selectedLead->name ?: 'WA'), 0, 2)) }}
                         </div>

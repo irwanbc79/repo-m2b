@@ -5,7 +5,7 @@
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>M2B Admin Panel</title>
 
@@ -20,11 +20,14 @@
     </script>
 
     {{-- PWA / Add to Home Screen (iPhone & Android) --}}
+    <link rel="manifest" href="{{ asset('manifest.json') }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="M2B Portal">
+    <meta name="mobile-web-app-capable" content="yes">
     <meta name="theme-color" content="#0F2C59">
-    <link rel="apple-touch-icon" href="{{ asset('images/m2b-logo.png') }}">
+    <link rel="apple-touch-icon" sizes="180x180" href="{{ asset('icons/icon-180.png') }}">
+    <link rel="icon" type="image/png" sizes="192x192" href="{{ asset('icons/icon-192.png') }}">
 
     <link rel="icon" href="{{ asset('images/m2b-logo.png') }}" type="image/png">
     <link rel="preconnect" href="https://fonts.bunny.net" crossorigin>
@@ -152,6 +155,98 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
 @media (prefers-reduced-motion: reduce) {
     html.sb-auto #sidebar { transition: none; }
 }
+
+/* ══ Mobile PWA Bottom Navigation & Curated Mobile Drawer (< 1024px) ════════ */
+.m2b-bottom-nav { display: none; }
+.m2b-mobile-mode-box { display: none; }
+
+@media (max-width: 1023px) {
+    /* Sembunyikan menu berat khusus PC secara default di mobile,
+       kecuali user mengaktifkan "Tampilkan Semua Menu (Mode PC)" */
+    #sidebar:not(.m2b-show-all-mobile) .m2b-desktop-only {
+        display: none !important;
+    }
+
+    .m2b-mobile-mode-box {
+        display: block;
+    }
+
+    /* Ruang aman di bawah konten agar tidak tertutup bottom nav */
+    .m2b-main-content {
+        padding: 0.875rem 0.875rem calc(5.25rem + env(safe-area-inset-bottom, 0px)) !important;
+    }
+
+    /* Bar navigasi bawah 5 tab khusus HP */
+    .m2b-bottom-nav {
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 45;
+        display: flex;
+        align-items: stretch;
+        justify-content: space-around;
+        background: rgba(255, 255, 255, 0.96);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-top: 1px solid #e2e8f0;
+        box-shadow: 0 -4px 20px rgba(15, 23, 42, 0.08);
+        padding: 0.35rem 0.25rem calc(0.4rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .m2b-bnav-item {
+        flex: 1 1 0%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.15rem;
+        padding: 0.25rem 0.15rem;
+        border-radius: 0.65rem;
+        color: #64748b;
+        text-decoration: none;
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+        transition: color 0.15s ease, background 0.15s ease;
+    }
+
+    .m2b-bnav-item.is-active {
+        color: #0f2c59;
+        background: #eff6ff;
+    }
+
+    .m2b-bnav-ico {
+        position: relative;
+        font-size: 1.15rem;
+        line-height: 1.2;
+    }
+
+    .m2b-bnav-lbl {
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        line-height: 1.1;
+    }
+
+    .m2b-bnav-badge {
+        position: absolute;
+        top: -0.35rem;
+        right: -0.65rem;
+        min-width: 1.1rem;
+        height: 1.1rem;
+        padding: 0 0.25rem;
+        border-radius: 9999px;
+        background: #e11d48;
+        color: #fff;
+        font-size: 9px;
+        font-weight: 900;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 1px 4px rgba(225, 29, 72, 0.4);
+    }
+}
     </style>
     
     <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
@@ -165,18 +260,61 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
          x-data="{
             sidebarOpen: false,
             autoHide: document.documentElement.classList.contains('sb-auto'),
+            showAllMobileMenus: false,
+            pushStatus: 'checking',
+            pushBusy: false,
+            pushMessage: '',
+            needsIosHomeScreen: false,
+            async initPush() {
+                if (!window.m2bPushHelper) return;
+                const st = await window.m2bPushHelper.init();
+                this.needsIosHomeScreen = !!st.needsIosHomeScreen;
+                if (!st.supported) { this.pushStatus = 'unsupported'; return; }
+                if (!st.enabled) { this.pushStatus = 'unconfigured'; return; }
+                this.pushStatus = st.subscribed ? 'subscribed' : 'ready';
+            },
+            async enablePush() {
+                this.pushBusy = true;
+                this.pushMessage = '';
+                try {
+                    await window.m2bPushHelper.subscribe();
+                    this.pushStatus = 'subscribed';
+                    this.pushMessage = 'Notif HP aktif!';
+                } catch (e) {
+                    this.pushMessage = e.message || 'Gagal mengaktifkan notif.';
+                } finally {
+                    this.pushBusy = false;
+                }
+            },
+            async testPush() {
+                this.pushBusy = true;
+                this.pushMessage = '';
+                try {
+                    const ok = await window.m2bPushHelper.sendTest();
+                    this.pushMessage = ok ? 'Notif tes terkirim!' : 'Gagal kirim tes.';
+                } finally {
+                    this.pushBusy = false;
+                }
+            }
          }"
          x-init="$watch('autoHide', v => {
             document.documentElement.classList.toggle('sb-auto', v);
             try { localStorage.setItem('m2b_sidebar_autohide', v ? 'true' : 'false'); } catch (e) {}
-         })"
+         }); initPush();"
          @toggle-sidebar.window="sidebarOpen = !sidebarOpen"
          @keydown.window.ctrl.b.prevent="autoHide = !autoHide"
          @keydown.window.meta.b.prevent="autoHide = !autoHide">
 
+        {{-- Backdrop mobile saat drawer sidebar terbuka --}}
+        <div x-show="sidebarOpen"
+             x-cloak
+             @click="sidebarOpen = false"
+             class="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-xs lg:hidden"
+             style="display: none;"></div>
+
         <aside id="sidebar"
                 class="fixed inset-y-0 left-0 z-50 w-64 bg-[#070F1E] text-slate-200 transition-transform duration-300 lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen lg:max-h-screen flex flex-col shrink-0 border-r border-slate-800/80 shadow-2xl"
-                :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
+                :class="{ 'translate-x-0': sidebarOpen, '-translate-x-full': !sidebarOpen, 'm2b-show-all-mobile': showAllMobileMenus }">
 
             <div class="flex flex-col items-center justify-center h-24 bg-[#040A14]/70 border-b border-slate-800/80 shrink-0 px-4">
                 <div class="flex items-center gap-2">
@@ -288,7 +426,7 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 @if(auth()->user()->hasPermission('customer.view'))
                 <a href="{{ route('admin.customers.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.customers*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">👥</span><span class="sb-txt">Manage Customers</span></a>
                 
-                <a href="{{ route('admin.vendors.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.vendors*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🤝</span><span class="sb-txt">Manage Vendors</span></a>
+                <a href="{{ route('admin.vendors.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.vendors*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🤝</span><span class="sb-txt">Manage Vendors</span></a>
                 @endif
 
                 @if(auth()->user()->hasPermission('invoice.view'))
@@ -302,51 +440,52 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 <a href="{{ route('admin.invoices.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.invoices*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🧾</span><span class="sb-txt">Invoicing / Tagihan</span></a>
 
                 @unless(auth()->user()->hasRole('auditor'))
-                <a href="{{ route('admin.bank-reconciliation') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.bank-reconciliation') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🏦</span><span class="sb-txt">Rekonsiliasi Bank</span></a>
+                <a href="{{ route('admin.bank-reconciliation') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.bank-reconciliation') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🏦</span><span class="sb-txt">Rekonsiliasi Bank</span></a>
 
-                <a href="{{ route('finance.simple-invoice.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('finance.simple-invoice*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💸</span><span class="sb-txt">Simple Invoice</span></a>
+                <a href="{{ route('finance.simple-invoice.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('finance.simple-invoice*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💸</span><span class="sb-txt">Simple Invoice</span></a>
                 @endunless
 
                 @if(auth()->user()->hasPermission('job_costing.view'))
-                <a href="{{ route('admin.job-costing.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.job-costing*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💼</span><span class="sb-txt">Job Costing</span></a>
+                <a href="{{ route('admin.job-costing.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.job-costing*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💼</span><span class="sb-txt">Job Costing</span></a>
                 <a href="{{ route('admin.profit-report') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.profit-report*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📈</span><span class="sb-txt">Laba per Shipment</span></a>
                 @unless(auth()->user()->hasRole('auditor'))
                 <a href="{{ route('admin.petty-cash') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.petty-cash*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Kas Kecil</span></a>
 
-                <a href="{{ route('admin.products') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.products*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🛍️</span><span class="sb-txt">Master Product/Service</span></a>
-                <a href="{{ route('admin.lartas-references') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.lartas-references') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🧭</span><span class="sb-txt">Referensi Lartas</span></a>
+                <a href="{{ route('admin.products') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.products*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🛍️</span><span class="sb-txt">Master Product/Service</span></a>
+                <a href="{{ route('admin.lartas-references') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.lartas-references') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🧭</span><span class="sb-txt">Referensi Lartas</span></a>
                 @endunless
                 @endif
                 @endunless
                 @endif
 
                 @if(auth()->user()->hasPermission('cashier.view') || auth()->user()->hasPermission('accounting.view'))
-                <div class="sb-section px-3 py-1.5 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Accounting</div>
+                <div class="m2b-desktop-only sb-section px-3 py-1.5 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Accounting</div>
 
                 {{-- Input/transaksi: hanya staff keuangan, BUKAN auditor --}}
                 @if(auth()->user()->hasPermission('cashier.view'))
-                <a href="{{ route('accounting.coa') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.coa') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Chart of Accounts</span></a>
-                <a href="{{ route('accounting.journal') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.journal') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">✍️</span><span class="sb-txt">Journal Entry</span></a>
+                <a href="{{ route('accounting.coa') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.coa') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Chart of Accounts</span></a>
+                <a href="{{ route('accounting.journal') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.journal') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">✍️</span><span class="sb-txt">Journal Entry</span></a>
                 @if(config('cashier.show_in_sidebar', false))
-                <a href="{{ route('simple-cashier') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('simple-cashier') ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Kasir (Simple)</span></a>
+                <a href="{{ route('simple-cashier') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('simple-cashier') ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Kasir (Simple)</span></a>
                 @endif
                 @endif
 
                 {{-- Laporan keuangan: bisa diakses auditor & staff keuangan --}}
-                <a href="{{ route('accounting.ledger') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.ledger') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📚</span><span class="sb-txt">General Ledger</span></a>
-                <a href="{{ route('accounting.trial_balance') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.trial_balance') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">⚖️</span><span class="sb-txt">Trial Balance</span></a>
-                <a href="{{ route('accounting.profit_loss') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.profit_loss') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📈</span><span class="sb-txt">Profit & Loss</span></a>
-                <a href="{{ route('accounting.balance_sheet') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.balance_sheet') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">Balance Sheet</span></a>
+                <a href="{{ route('accounting.ledger') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.ledger') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📚</span><span class="sb-txt">General Ledger</span></a>
+                <a href="{{ route('accounting.trial_balance') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.trial_balance') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">⚖️</span><span class="sb-txt">Trial Balance</span></a>
+                <a href="{{ route('accounting.profit_loss') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.profit_loss') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📈</span><span class="sb-txt">Profit & Loss</span></a>
+                <a href="{{ route('accounting.balance_sheet') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('accounting.balance_sheet') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">Balance Sheet</span></a>
                 @endif
 
                 {{-- PERPAJAKAN / TAX --}}
                 @if(auth()->user()->hasRole(['admin', 'super_admin', 'director', 'finance', 'konsultan_pajak']) || auth()->user()->hasPermission('tax_note.view'))
-                <div class="sb-section px-3 py-1.5 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Perpajakan / Tax</div>
+                @php $taxDesktopCls = auth()->user()->hasRole('konsultan_pajak') ? '' : 'm2b-desktop-only'; @endphp
+                <div class="{{ $taxDesktopCls }} sb-section px-3 py-1.5 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Perpajakan / Tax</div>
 
                 @php
                     $unresolvedTaxNotes = \App\Models\TaxNote::where('is_resolved', false)->count();
                 @endphp
-                <a href="{{ route('admin.tax-notes.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 group {{ request()->routeIs('admin.tax-notes*') ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}">
+                <a href="{{ route('admin.tax-notes.index') }}" class="{{ $taxDesktopCls }} flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 group {{ request()->routeIs('admin.tax-notes*') ? 'bg-gradient-to-r from-amber-600 to-orange-600 text-white shadow-md shadow-amber-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}">
                     <span class="flex-1 flex items-center gap-2"><span class="sb-ico">⚖️</span><span class="sb-txt">Pusat Pajak &amp; Catatan</span></span>
                     @if($unresolvedTaxNotes > 0)
                         <span class="sb-badge ml-2 min-w-5 h-5 px-1.5 bg-amber-500 text-white text-[10px] font-black rounded-full flex items-center justify-center shadow-xs">
@@ -359,7 +498,7 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 <a href="{{ route('admin.invoices.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.invoices*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🧾</span><span class="sb-txt">Invoicing (Data Pajak)</span></a>
                 @endif
 
-                <a href="{{ route('admin.calculator') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.calculator') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🧮</span><span class="sb-txt">Kalkulator Pabean (BM/PPN)</span></a>
+                <a href="{{ route('admin.calculator') }}" class="{{ $taxDesktopCls }} flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.calculator') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🧮</span><span class="sb-txt">Kalkulator Pabean (BM/PPN)</span></a>
                 @endif
 
                 {{-- HRD & PAYROLL --}}
@@ -369,42 +508,87 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 <a href="{{ route('staff.attendance') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('staff.attendance') ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white shadow-md shadow-emerald-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📍</span><span class="sb-txt">Presensi / Absensi Saya</span></a>
 
                 @if(auth()->user()->hasRole(['admin', 'super_admin', 'director', 'finance']))
-                <a href="{{ route('admin.hrd.employees') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.employees') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">👥</span><span class="sb-txt">Karyawan</span></a>
-                <a href="{{ route('admin.hrd.jabatan') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.jabatan') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🏷️</span><span class="sb-txt">Jabatan</span></a>
-                <a href="{{ route('admin.hrd.payroll-periods') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.payroll*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Penggajian</span></a>
-                <a href="{{ route('admin.attendance.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.attendance*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Rekap Absensi Mobile</span></a>
+                <a href="{{ route('admin.hrd.employees') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.employees') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">👥</span><span class="sb-txt">Karyawan</span></a>
+                <a href="{{ route('admin.hrd.jabatan') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.jabatan') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🏷️</span><span class="sb-txt">Jabatan</span></a>
+                <a href="{{ route('admin.hrd.payroll-periods') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.hrd.payroll*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">💰</span><span class="sb-txt">Penggajian</span></a>
+                <a href="{{ route('admin.attendance.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.attendance*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📊</span><span class="sb-txt">Rekap Absensi Mobile</span></a>
                 <a href="{{ route('admin.visits') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.visits') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">🚗</span><span class="sb-txt">Kunjungan Karyawan</span></a>
                 @endif
                 @endunless
 
                 {{-- LAPORAN & PENGATURAN --}}
                 @if(auth()->user()->hasPermission('report.view_basic') || auth()->user()->hasPermission('report.view_financial') || !auth()->user()->hasRole(['konsultan_pajak', 'auditor']))
-                <div class="sb-section px-3 py-1.5 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Reports &amp; Settings</div>
+                <div class="m2b-desktop-only sb-section px-3 py-1.5 mt-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest">Reports &amp; Settings</div>
 
                 @if(auth()->user()->hasPermission('report.view_basic') || auth()->user()->hasPermission('report.view_financial'))
-                <a href="{{ route('admin.reports') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.reports') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📑</span><span class="sb-txt">Laporan / Reports</span></a>
+                <a href="{{ route('admin.reports') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.reports') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📑</span><span class="sb-txt">Laporan / Reports</span></a>
                 @endif
 
                 @unless(auth()->user()->hasRole(['auditor', 'konsultan_pajak']))
-                <a href="{{ route('admin.survey.dashboard') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.survey*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">Customer Survey</span></a>
+                <a href="{{ route('admin.survey.dashboard') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.survey*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">Customer Survey</span></a>
 
-                <a href="{{ route('admin.testimonial.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.testimonial*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">⭐</span><span class="sb-txt">Moderasi Testimoni</span></a>
+                <a href="{{ route('admin.testimonial.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.testimonial*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">⭐</span><span class="sb-txt">Moderasi Testimoni</span></a>
 
                 @if(auth()->user()->hasPermission('user.view'))
-                <a href="{{ route('admin.users.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.users*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">👤</span><span class="sb-txt">User Management</span></a>
+                <a href="{{ route('admin.users.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.users*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">👤</span><span class="sb-txt">User Management</span></a>
                 @endif
 
-                <a href="{{ route('admin.user-requests.index') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.user-requests*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">User Requests</span></a>
+                <a href="{{ route('admin.user-requests.index') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.user-requests*') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📋</span><span class="sb-txt">User Requests</span></a>
                 @endunless
 
                 @unless(auth()->user()->hasRole('auditor'))
                 @if(auth()->user()->hasPermission('audit_log.view') || auth()->user()->hasPermission('cashier.view'))
-                <a href="{{ route('audit-logs') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('audit-logs') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📝</span><span class="sb-txt">Audit Logs</span></a>
+                <a href="{{ route('audit-logs') }}" class="m2b-desktop-only flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('audit-logs') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">📝</span><span class="sb-txt">Audit Logs</span></a>
                 @endif
                 @endunless
                 @endif
 
                 <a href="{{ route('admin.profile') }}" class="flex items-center px-3.5 py-2.5 text-sm font-medium rounded-xl transition-all duration-150 {{ request()->routeIs('admin.profile') ? 'bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/25 ring-1 ring-white/20 font-semibold' : 'hover:bg-slate-800/70 text-slate-300 hover:text-white' }}"><span class="sb-ico">⚙️</span><span class="sb-txt">Admin Profile</span></a>
+
+                {{-- Kontrol Mobile Drawer: Notif HP (Web Push) + Toggle Mode PC --}}
+                <div class="m2b-mobile-mode-box pt-3 mt-3 border-t border-slate-800/80 space-y-2 px-1">
+                    @unless(auth()->user()->hasRole(['auditor', 'konsultan_pajak']))
+                    <div class="p-2.5 rounded-xl bg-slate-900/90 border border-slate-800 space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-slate-200">🔔 Notif Chat WA</span>
+                            <template x-if="pushStatus === 'subscribed'">
+                                <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">AKTIF</span>
+                            </template>
+                        </div>
+
+                        <template x-if="needsIosHomeScreen">
+                            <p class="text-[10px] text-amber-300/90 leading-snug">
+                                iPhone: tap tombol <b>Share (↑)</b> lalu <b>Add to Home Screen</b> dulu agar notif muncul di layar kunci.
+                            </p>
+                        </template>
+
+                        <template x-if="!needsIosHomeScreen && pushStatus === 'ready'">
+                            <button type="button" @click="enablePush()" :disabled="pushBusy"
+                                class="w-full py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold transition">
+                                <span x-show="!pushBusy">Aktifkan Notif di HP Ini</span>
+                                <span x-show="pushBusy">Memproses...</span>
+                            </button>
+                        </template>
+
+                        <template x-if="pushStatus === 'subscribed'">
+                            <button type="button" @click="testPush()" :disabled="pushBusy"
+                                class="w-full py-1.5 px-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold transition">
+                                🔔 Kirim Tes Notifikasi
+                            </button>
+                        </template>
+
+                        <template x-if="pushMessage">
+                            <p class="text-[10px] text-emerald-300 font-semibold" x-text="pushMessage"></p>
+                        </template>
+                    </div>
+                    @endunless
+
+                    <button type="button" @click="showAllMobileMenus = !showAllMobileMenus"
+                        class="w-full flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-[11px] font-bold border transition"
+                        :class="showAllMobileMenus ? 'bg-blue-600/20 text-blue-300 border-blue-500/40' : 'bg-slate-900/70 text-slate-400 border-slate-800 hover:text-slate-200'">
+                        <span x-text="showAllMobileMenus ? '📱 Kembali ke Menu Ringkas Mobile' : '🖥️ Tampilkan Semua Menu (Mode PC)'"></span>
+                    </button>
+                </div>
 
             </nav>
 
@@ -426,12 +610,15 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
                 @include('partials.email-tabs')
             @endif
 
-            <div class="flex-1 overflow-x-hidden overflow-y-auto p-6 w-full">
+            <div class="m2b-main-content flex-1 overflow-x-hidden overflow-y-auto p-6 w-full">
                 @yield('content')
                 {{ $slot ?? '' }}
             </div>
         </main>
     </div>
+
+    {{-- Mobile Bottom Navigation Bar + PWA Push Helper --}}
+    @include('partials.mobile-pwa-bar')
 
     {{-- Chat internal (tombol mengambang). Komponen sendiri yang memutuskan
          tampil atau tidak — auditor & konsultan pajak tidak melihat apa pun. --}}

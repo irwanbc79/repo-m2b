@@ -419,6 +419,12 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::get('/admin/inbox', EmailInbox::class)->name('inbox.index');
     Route::get('/admin/sent-emails', \App\Livewire\Admin\SentEmails::class)->name('sent-emails.index');
     Route::get('/admin/mora-leads', \App\Livewire\Admin\MoraLeadManager::class)->name('admin.mora-leads');
+
+    // Web Push PWA Subscription (iPhone / Android / Desktop)
+    Route::get('/admin/push/config', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'config'])->name('admin.push.config');
+    Route::post('/admin/push/subscribe', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'subscribe'])->name('admin.push.subscribe');
+    Route::post('/admin/push/unsubscribe', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'unsubscribe'])->name('admin.push.unsubscribe');
+    Route::post('/admin/push/test', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'test'])->name('admin.push.test');
 });
 
 // --- ADMIN ACCOUNTING ---

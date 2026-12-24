@@ -193,6 +193,11 @@ class MoraLeadManager extends Component
         $this->waCloudConfigured = app(WhatsAppCloudService::class)->isConfigured();
         $this->kpiMonth = now()->format('Y-m');
         $this->refreshStats();
+
+        $requestedLeadId = (int) request()->query('lead', 0);
+        if ($requestedLeadId > 0 && MoraLeadNotification::whereKey($requestedLeadId)->exists()) {
+            $this->selectLead($requestedLeadId);
+        }
     }
 
     public function refreshStats(): void

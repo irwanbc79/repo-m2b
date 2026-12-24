@@ -1,0 +1,26 @@
+{
+  "name": "M2B Portal — Sales & Operations",
+  "short_name": "M2B Portal",
+  "description": "Portal operasional, MORA Leads WhatsApp CRM, dan presensi PT. Mora Multi Berkah.",
+  "start_url": "/admin/dashboard",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0F2C59",
+  "theme_color": "#0F2C59",
+  "lang": "id",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

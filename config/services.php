@@ -86,4 +86,17 @@ return [
         'model' => env('DEEPSEEK_MODEL', 'deepseek-chat'),
     ],
 
+    // Web Push PWA (RFC 8291 + VAPID) untuk notifikasi iPhone/Android/Desktop
+    'webpush' => [
+        'vapid_public_key'  => env('WEBPUSH_VAPID_PUBLIC_KEY'),
+        'vapid_private_key' => env('WEBPUSH_VAPID_PRIVATE_KEY'),
+        'vapid_subject'     => env('WEBPUSH_VAPID_SUBJECT', 'mailto:sales@m2b.co.id'),
+    ],
+
+    // Alert Grup Telegram Internal (backup notifikasi instan chat WA masuk)
+    'telegram' => [
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'chat_id'   => env('TELEGRAM_CHAT_ID'),
+    ],
+
 ];
