@@ -229,5 +229,17 @@ class WhatsAppApiCoIdIntegrationTest extends TestCase
             ->assertSee('Nurul')
             ->assertSee('Tasya')
             ->assertSee('0 Respon');
+
+        // Staf (termasuk yang punya secondary role 'manager') TIDAK boleh melihat tab KPI & Bonus
+        $staffManager = User::factory()->create([
+            'name' => 'Nadila',
+            'role' => 'staff',
+            'roles' => ['staff', 'manager'],
+        ]);
+        Livewire::actingAs($staffManager)
+            ->test(MoraLeadManager::class)
+            ->assertDontSee('KPI & Bonus Sales')
+            ->call('setActiveView', 'kpi')
+            ->assertSet('activeView', 'inbox');
     }
 }

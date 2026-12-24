@@ -602,8 +602,8 @@ class MoraLeadManager extends Component
             return false;
         }
         $roles = is_array($user->roles ?? null) ? $user->roles : [];
-        return in_array($user->role, ['admin', 'super_admin', 'director', 'manager'], true)
-            || !empty(array_intersect($roles, ['admin', 'super_admin', 'director', 'manager']));
+        return in_array($user->role, ['admin', 'super_admin', 'director'], true)
+            || !empty(array_intersect($roles, ['admin', 'super_admin', 'director']));
     }
 
     /**
