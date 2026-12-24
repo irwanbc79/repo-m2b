@@ -34,6 +34,8 @@ class MoraLeadManager extends Component
     public $selectedLeadId = null;
 
     // Lead Update Fields
+    public string $leadName = '';
+    public string $leadCompany = '';
     public string $leadStatus = 'new';
     public $leadAssignedTo = null;
     public string $leadFollowUpAt = '';
@@ -214,6 +216,8 @@ class MoraLeadManager extends Component
                 $this->refreshStats();
             }
 
+            $this->leadName = (string) ($lead->name ?? '');
+            $this->leadCompany = (string) ($lead->company ?? '');
             $this->leadStatus = $lead->status ?? 'new';
             $this->leadAssignedTo = $lead->assigned_to;
             $this->leadFollowUpAt = $lead->follow_up_at ? $lead->follow_up_at->format('Y-m-d\TH:i') : '';
@@ -422,6 +426,8 @@ class MoraLeadManager extends Component
         if (!$lead) return;
 
         $data = [
+            'name' => trim($this->leadName) !== '' ? trim($this->leadName) : $lead->name,
+            'company' => trim($this->leadCompany) !== '' ? trim($this->leadCompany) : null,
             'status' => $this->leadStatus,
             'assigned_to' => $this->leadAssignedTo ?: null,
             'follow_up_at' => $this->leadFollowUpAt ?: null,

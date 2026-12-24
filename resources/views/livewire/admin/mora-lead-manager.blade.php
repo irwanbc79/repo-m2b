@@ -496,8 +496,17 @@
                     {{-- RIGHT PANEL: Compact CRM Pipeline, Assign PIC & Notes --}}
                     <div :class="mobileTab === 'crm' ? 'flex' : 'hidden xl:flex'" class="flex-col overflow-y-auto bg-white p-4 space-y-4 shrink-0" style="flex: 0 0 310px; max-width: 100%;">
 
-                        {{-- Stage Pipeline --}}
+                        {{-- Identitas Kontak (Edit Nama & Perusahaan langsung tanpa phonebook terpisah) --}}
                         <div class="space-y-2">
+                            <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Identitas Kontak</label>
+                            <input wire:model="leadName" type="text" placeholder="Nama kontak / PIC..."
+                                class="text-xs border border-slate-200 rounded-xl px-3 py-2 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 font-bold text-slate-800">
+                            <input wire:model="leadCompany" type="text" placeholder="Nama perusahaan (opsional)..."
+                                class="text-xs border border-slate-200 rounded-xl px-3 py-2 w-full bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-200 text-slate-700">
+                        </div>
+
+                        {{-- Stage Pipeline --}}
+                        <div class="space-y-2 pt-2 border-t border-slate-100">
                             <label class="text-[10px] font-extrabold text-slate-400 uppercase tracking-wider block">Stage Pipeline</label>
                             <div class="grid grid-cols-3 gap-1.5">
                                 @foreach(\App\Models\MoraLeadNotification::STAGES as $key => $label)

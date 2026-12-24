@@ -805,6 +805,23 @@ class WhatsAppCloudService
     ): ?MoraLeadNotification {
         $tail = substr($normalizedPhone, -9);
 
+        // Cocokkan otomatis dengan database Customer ERP Portal M2B (tanpa perlu phonebook terpisah)
+        $matchedCustomer = null;
+        if (strlen($tail) >= 8 && Schema::hasTable('customers')) {
+            try {
+                $matchedCustomer = \App\Models\Customer::with('user')
+                    ->whereRaw("REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '+', ''), '.', '') LIKE ?", ['%' . $tail])
+                    ->first();
+            } catch (\Throwable $e) {
+                $matchedCustomer = null;
+            }
+        }
+
+        $resolvedName = $contactName
+            ?: ($matchedCustomer?->user?->name ?: $matchedCustomer?->company_name)
+            ?: ('Prospek WA +' . $normalizedPhone);
+        $resolvedCompany = $matchedCustomer?->company_name;
+
         $existing = MoraLeadNotification::query()
             ->where(function ($q) use ($normalizedPhone, $tail) {
                 $q->where('phone', $normalizedPhone)
@@ -814,6 +831,17 @@ class WhatsAppCloudService
             ->first();
 
         if ($existing) {
+            // Jika sebelumnya masih bernama default "Prospek WA +..." dan sekarang ada nama profil/customer asli, perbarui otomatis
+            $updates = [];
+            if (str_starts_with((string) $existing->name, 'Prospek WA ') && !str_starts_with($resolvedName, 'Prospek WA ')) {
+                $updates['name'] = $resolvedName;
+            }
+            if (empty($existing->company) && filled($resolvedCompany)) {
+                $updates['company'] = $resolvedCompany;
+            }
+            if (!empty($updates)) {
+                $existing->update($updates);
+            }
             return $existing;
         }
 
@@ -822,7 +850,9 @@ class WhatsAppCloudService
         }
 
         return MoraLeadNotification::create([
-            'name'               => $contactName ?: ('Prospek WA +' . $normalizedPhone),
+            'name'               => $resolvedName,
+            'company'            => $resolvedCompany,
+            'email'              => $matchedCustomer?->user?->email,
             'phone'              => $normalizedPhone,
             'source'             => 'whatsapp_direct',
             'score'              => 'warm',
