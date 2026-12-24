@@ -23,6 +23,14 @@ class MoraLeadManager extends Component
     public string $filterDevice = ''; // '' | wa_device_id
     public string $search = '';
 
+    // View Switcher & Sales KPI / Bonus Evaluator (Khusus Direktur / Admin / Manager)
+    public string $activeView = 'inbox'; // 'inbox' | 'kpi'
+    public string $kpiMonth = '';        // 'YYYY-MM' atau 'all'
+    public int $bonusPerQualified = 25000;
+    public int $bonusPerWon = 150000;
+    public float $bonusPercentDeal = 1.0;
+    public int $bonusSlaFast = 100000;
+
     // Stats
     public int $totalNew;
     public int $totalHot;
@@ -183,6 +191,7 @@ class MoraLeadManager extends Component
     {
         abort_unless($this->canAccessLeads(), 403, 'Anda tidak memiliki akses ke modul leads.');
         $this->waCloudConfigured = app(WhatsAppCloudService::class)->isConfigured();
+        $this->kpiMonth = now()->format('Y-m');
         $this->refreshStats();
     }
 
@@ -578,6 +587,209 @@ class MoraLeadManager extends Component
         session()->flash('message', 'Manual lead created successfully.');
     }
 
+    public function setActiveView(string $view): void
+    {
+        if ($view === 'kpi' && !$this->canViewKpi()) {
+            return;
+        }
+        $this->activeView = in_array($view, ['inbox', 'kpi'], true) ? $view : 'inbox';
+    }
+
+    public function canViewKpi(): bool
+    {
+        $user = auth()->user();
+        if (!$user) {
+            return false;
+        }
+        $roles = is_array($user->roles ?? null) ? $user->roles : [];
+        return in_array($user->role, ['admin', 'super_admin', 'director', 'manager'], true)
+            || !empty(array_intersect($roles, ['admin', 'super_admin', 'director', 'manager']));
+    }
+
+    /**
+     * Hitung KPI 3-Tahap (Awal 25% · Pertengahan 30% · Akhir 45%) & Estimasi Bonus per PIC.
+     */
+    public function computeSalesKpi(): array
+    {
+        $agents = User::query()
+            ->whereNotIn('role', ['customer', 'auditor', 'konsultan_pajak'])
+            ->orderBy('name')
+            ->get(['id', 'name', 'role']);
+
+        $leadQuery = MoraLeadNotification::query();
+        $msgQuery = WaMessage::query()->where('direction', WaMessage::DIRECTION_OUTBOUND)->whereNotNull('sent_by');
+
+        if ($this->kpiMonth !== '' && $this->kpiMonth !== 'all' && preg_match('/^\d{4}-\d{2}$/', $this->kpiMonth)) {
+            $start = \Carbon\Carbon::createFromFormat('Y-m', $this->kpiMonth)->startOfMonth();
+            $end = $start->copy()->endOfMonth();
+            $leadQuery->whereBetween('created_at', [$start, $end]);
+            $msgQuery->whereBetween('created_at', [$start, $end]);
+        }
+
+        $periodLeads = $leadQuery->get();
+        $replyCountsByUser = $msgQuery->selectRaw('sent_by, COUNT(*) as c')
+            ->groupBy('sent_by')
+            ->pluck('c', 'sent_by');
+
+        $rows = [];
+        $inactiveAgents = [];
+        $totalEstimatedBonus = 0;
+        $totalWonValue = 0;
+        $totalWonDeals = 0;
+
+        foreach ($agents as $agent) {
+            $myLeads = $periodLeads->where('assigned_to', $agent->id);
+            $totalLeads = $myLeads->count();
+            $waReplies = (int) ($replyCountsByUser[$agent->id] ?? 0);
+
+            // Tahap 1: Awal (Speed & Activity)
+            $responseMins = $myLeads
+                ->filter(fn ($l) => $l->first_responded_at !== null)
+                ->map(fn ($l) => max(0, $l->created_at->diffInMinutes($l->first_responded_at)));
+            $avgResponseMin = $responseMins->isNotEmpty() ? (int) round($responseMins->avg()) : null;
+
+            $slaBreach = $myLeads->filter(fn ($l) => $l->isSlaOverdue())->count();
+            $respondedCount = $myLeads->filter(fn ($l) => $l->first_responded_at !== null || $l->status !== 'new')->count();
+
+            $stage1Score = 0;
+            if ($totalLeads > 0 || $waReplies > 0) {
+                $activityPts = min(10, $totalLeads * 2 + min(4, $waReplies));
+                $speedPts = match (true) {
+                    $avgResponseMin === null => ($respondedCount > 0 ? 8 : 0),
+                    $avgResponseMin <= 15    => 15,
+                    $avgResponseMin <= 60    => 12,
+                    $avgResponseMin <= 240   => 8,
+                    default                  => 4,
+                };
+                $penalty = min(10, $slaBreach * 4);
+                $stage1Score = max(0, min(25, $activityPts + $speedPts - $penalty));
+            }
+
+            // Tahap 2: Pertengahan (Qualified / Negosiasi / Follow-Up)
+            $midStageCount = $myLeads->whereIn('status', ['qualified', 'negotiating', 'won'])->count();
+            $activeFollowups = $myLeads->filter(fn ($l) => $l->follow_up_at !== null && !in_array($l->status, ['won', 'lost'], true))->count();
+            $stage2Score = $totalLeads > 0
+                ? min(30, (int) round(($midStageCount / max(1, $totalLeads)) * 24) + min(6, $activeFollowups * 2))
+                : 0;
+
+            // Tahap 3: Akhir (Won Deal & Revenue)
+            $wonLeads = $myLeads->where('status', 'won');
+            $wonCount = $wonLeads->count();
+            $wonValue = (float) $wonLeads->sum('deal_value');
+            $conversionRate = $totalLeads > 0 ? round(($wonCount / $totalLeads) * 100, 1) : 0.0;
+            $stage3Score = $wonCount > 0
+                ? min(45, (int) round(min(100, $conversionRate * 2) * 0.30) + min(15, $wonCount * 5))
+                : 0;
+
+            $kpiScore = $stage1Score + $stage2Score + $stage3Score;
+
+            // Estimasi Bonus Fleksibel
+            $qualBonus = $midStageCount * max(0, $this->bonusPerQualified);
+            $wonFlatBonus = $wonCount * max(0, $this->bonusPerWon);
+            $wonPctBonus = (int) round($wonValue * (max(0, $this->bonusPercentDeal) / 100));
+            $slaFastBonus = ($totalLeads > 0 && $slaBreach === 0 && $avgResponseMin !== null && $avgResponseMin <= 30)
+                ? max(0, $this->bonusSlaFast)
+                : 0;
+            $estimatedBonus = $qualBonus + $wonFlatBonus + $wonPctBonus + $slaFastBonus;
+
+            $isInactive = ($totalLeads === 0 && $waReplies === 0);
+            if ($isInactive) {
+                $inactiveAgents[] = $agent->name;
+            }
+
+            $totalEstimatedBonus += $estimatedBonus;
+            $totalWonValue += $wonValue;
+            $totalWonDeals += $wonCount;
+
+            $rows[] = [
+                'user_id'         => $agent->id,
+                'name'            => $agent->name,
+                'role'            => $agent->role,
+                'total_leads'     => $totalLeads,
+                'wa_replies'      => $waReplies,
+                'avg_response_min'=> $avgResponseMin,
+                'sla_breach'      => $slaBreach,
+                'mid_stage_count' => $midStageCount,
+                'active_followups'=> $activeFollowups,
+                'won_count'       => $wonCount,
+                'conversion_rate' => $conversionRate,
+                'won_value'       => $wonValue,
+                'stage1_score'    => $stage1Score,
+                'stage2_score'    => $stage2Score,
+                'stage3_score'    => $stage3Score,
+                'kpi_score'       => $kpiScore,
+                'sla_fast_bonus'  => $slaFastBonus,
+                'estimated_bonus' => $estimatedBonus,
+                'is_inactive'     => $isInactive,
+            ];
+        }
+
+        usort($rows, fn ($a, $b) => [$b['kpi_score'], $b['won_count'], $b['total_leads'], $b['wa_replies']]
+            <=> [$a['kpi_score'], $a['won_count'], $a['total_leads'], $a['wa_replies']]);
+
+        return [
+            'rows'                  => $rows,
+            'inactive_agents'       => $inactiveAgents,
+            'total_period_leads'    => $periodLeads->count(),
+            'unassigned_period'     => $periodLeads->whereNull('assigned_to')->count(),
+            'total_won_deals'       => $totalWonDeals,
+            'total_won_value'       => $totalWonValue,
+            'total_estimated_bonus' => $totalEstimatedBonus,
+        ];
+    }
+
+    public function exportKpiCsv()
+    {
+        if (!$this->canViewKpi()) {
+            abort(403);
+        }
+
+        $kpi = $this->computeSalesKpi();
+        $periodLabel = $this->kpiMonth ?: 'all';
+
+        $headers = [
+            'Content-type'        => 'text/csv',
+            'Content-Disposition' => "attachment; filename=m2b_sales_kpi_bonus_{$periodLabel}.csv",
+            'Pragma'              => 'no-cache',
+            'Cache-Control'       => 'must-revalidate, post-check=0, pre-check=0',
+            'Expires'             => '0',
+        ];
+
+        $callback = function () use ($kpi) {
+            $file = fopen('php://output', 'w');
+            fputcsv($file, [
+                'Rank', 'Nama PIC / Agent', 'Leads Diambil', 'Balasan WA', 'Rata-rata Respon (Menit)',
+                'SLA Breach (>24j)', 'Qualified/Negosiasi', 'Won Deal', 'Conversion Rate (%)',
+                'Deal Value Won (IDR)', 'Skor Tahap 1 (/25)', 'Skor Tahap 2 (/30)', 'Skor Tahap 3 (/45)',
+                'Total Skor KPI (/100)', 'Estimasi Bonus (IDR)', 'Status Aktivitas',
+            ]);
+
+            foreach ($kpi['rows'] as $i => $r) {
+                fputcsv($file, [
+                    $i + 1,
+                    $r['name'],
+                    $r['total_leads'],
+                    $r['wa_replies'],
+                    $r['avg_response_min'] ?? '-',
+                    $r['sla_breach'],
+                    $r['mid_stage_count'],
+                    $r['won_count'],
+                    $r['conversion_rate'],
+                    $r['won_value'],
+                    $r['stage1_score'],
+                    $r['stage2_score'],
+                    $r['stage3_score'],
+                    $r['kpi_score'],
+                    $r['estimated_bonus'],
+                    $r['is_inactive'] ? 'Tidak Pernah Merespon' : 'Aktif',
+                ]);
+            }
+            fclose($file);
+        };
+
+        return response()->stream($callback, 200, $headers);
+    }
+
     public function exportCsv()
     {
         $query = MoraLeadNotification::query()
@@ -686,10 +898,15 @@ class MoraLeadManager extends Component
             ->where('created_at', '<', now()->subHours(24))
             ->count();
 
+        $salesKpi = ($this->activeView === 'kpi' && $this->canViewKpi())
+            ? $this->computeSalesKpi()
+            : null;
+
         return view('livewire.admin.mora-lead-manager', [
             'leads'           => $leads,
             'salesReps'       => $salesReps,
             'selectedLead'    => $selectedLead,
+            'salesKpi'        => $salesKpi,
             'waDevices'       => $waDevices,
             'unassignedCount' => $unassignedCount,
             'overdueCount'    => $overdueCount,

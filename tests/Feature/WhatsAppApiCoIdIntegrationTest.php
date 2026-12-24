@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Livewire\Admin\MoraLeadManager;
 use App\Models\MoraLeadNotification;
+use App\Models\User;
 use App\Models\WaMessage;
 use App\Services\WhatsAppCloudService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
 use Tests\TestCase;
 
 class WhatsAppApiCoIdIntegrationTest extends TestCase
@@ -197,5 +200,34 @@ class WhatsAppApiCoIdIntegrationTest extends TestCase
         // Re-import file yang sama tidak boleh membuat duplikat
         $importedSecond = $svc->importWhatsAppTxt($lead, $txt);
         $this->assertSame(0, $importedSecond);
+    }
+
+    public function test_sales_kpi_leaderboard_scores_active_agents_and_flags_inactive_agents(): void
+    {
+        $director = User::factory()->create(['name' => 'Mayang', 'role' => 'director']);
+        $nurul = User::factory()->create(['name' => 'Nurul', 'role' => 'staff']);
+        $tasya = User::factory()->create(['name' => 'Tasya', 'role' => 'staff']);
+
+        // Nurul: 1 Won Deal Rp 10.000.000 dengan respon cepat 5 menit
+        MoraLeadNotification::create([
+            'name'               => 'PT Importir Maju',
+            'phone'              => '628111111111',
+            'source'             => 'whatsapp_direct',
+            'score'              => 'hot',
+            'status'             => 'won',
+            'deal_value'         => 10000000,
+            'assigned_to'        => $nurul->id,
+            'first_responded_at' => now()->addMinutes(5),
+        ]);
+
+        // Tasya: 0 leads, 0 balasan -> harus masuk daftar inactive_agents
+        Livewire::actingAs($director)
+            ->test(MoraLeadManager::class)
+            ->call('setActiveView', 'kpi')
+            ->assertSet('activeView', 'kpi')
+            ->assertSee('Leaderboard Kinerja')
+            ->assertSee('Nurul')
+            ->assertSee('Tasya')
+            ->assertSee('0 Respon');
     }
 }

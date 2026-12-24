@@ -1,5 +1,45 @@
-<div class="space-y-4" x-data="{ showModal: @entangle('showCreateModal'), mobileTab: 'chat' }" x-on:open-wa-url.window="window.open($event.detail.url, '_blank')">
+<div class="space-y-4" x-data="{
+    showModal: @entangle('showCreateModal'),
+    mobileTab: 'chat',
+    mediaPreview: { open: false, type: '', url: '', title: '' },
+    openMedia(type, url, title) {
+        this.mediaPreview = { open: true, type, url, title: title || 'Preview Lampiran' };
+    }
+}" x-on:open-wa-url.window="window.open($event.detail.url, '_blank')" x-on:keydown.escape.window="mediaPreview.open = false">
     @section('header', 'MORA Leads — Sales CRM')
+
+    @if($this->canViewKpi())
+    {{-- Executive View Switcher: Shared Inbox vs KPI & Bonus Sales --}}
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="inline-flex bg-white border border-slate-200 rounded-2xl p-1 shadow-sm">
+            <button type="button" wire:click="setActiveView('inbox')"
+                class="px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 {{ $activeView === 'inbox' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                <span>💬</span>
+                <span>CRM &amp; Shared Inbox</span>
+            </button>
+            <button type="button" wire:click="setActiveView('kpi')"
+                class="px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 {{ $activeView === 'kpi' ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600 hover:text-slate-900' }}">
+                <span>🏆</span>
+                <span>KPI &amp; Bonus Sales</span>
+            </button>
+        </div>
+        @if($activeView === 'kpi')
+        <div class="flex flex-wrap items-center gap-2">
+            <select wire:model.live="kpiMonth" class="text-xs border border-slate-200 rounded-xl px-3 py-2 bg-white text-slate-700 font-bold shadow-sm">
+                <option value="all">📅 Semua Periode</option>
+                @for($m = 0; $m < 12; $m++)
+                    @php $dt = now()->subMonths($m); @endphp
+                    <option value="{{ $dt->format('Y-m') }}">📅 {{ $dt->translatedFormat('F Y') }}</option>
+                @endfor
+            </select>
+            <button type="button" wire:click="exportKpiCsv"
+                class="text-xs px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-sm transition">
+                📥 Export KPI &amp; Bonus (CSV)
+            </button>
+        </div>
+        @endif
+    </div>
+    @endif
 
     {{-- Session Flash Alert --}}
     @if (session()->has('message'))
@@ -25,6 +65,161 @@
         </div>
     @endif
 
+    @if($activeView === 'kpi' && $salesKpi)
+    {{-- ===================================================================== --}}
+    {{-- TAB: KPI & BONUS SALES (3-STAGE FUNNEL EVALUATOR KHUSUS DIREKTUR)     --}}
+    {{-- ===================================================================== --}}
+    <div class="space-y-4">
+        {{-- Ringkasan Eksekutif Periode --}}
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Leads Periode</span>
+                <div class="text-2xl font-black text-slate-900 mt-1">{{ $salesKpi['total_period_leads'] }}</div>
+                <span class="text-[11px] text-amber-600 font-semibold">{{ $salesKpi['unassigned_period'] }} belum ada PIC</span>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Total Won Deal</span>
+                <div class="text-2xl font-black text-emerald-700 mt-1">{{ $salesKpi['total_won_deals'] }}</div>
+                <span class="text-[11px] text-slate-500">Leads berhasil closing</span>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Realisasi Deal Value</span>
+                <div class="text-xl font-black text-indigo-700 mt-1">Rp {{ number_format($salesKpi['total_won_value'], 0, ',', '.') }}</div>
+                <span class="text-[11px] text-slate-500">Total nilai transaksi Won</span>
+            </div>
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">Estimasi Total Bonus Tim</span>
+                <div class="text-xl font-black text-amber-600 mt-1">Rp {{ number_format($salesKpi['total_estimated_bonus'], 0, ',', '.') }}</div>
+                <span class="text-[11px] text-slate-500">Sesuai skema di bawah</span>
+            </div>
+        </div>
+
+        {{-- Peringatan Staf Belum Merespon Leads --}}
+        @if(!empty($salesKpi['inactive_agents']))
+        <div class="bg-rose-50 border border-rose-200 rounded-2xl p-4 flex items-start gap-3">
+            <span class="w-7 h-7 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center font-black text-xs shrink-0">!</span>
+            <div class="text-xs text-rose-900 space-y-1">
+                <p class="font-extrabold">Staf Tanpa Aktivitas / Belum Pernah Merespon Leads di Periode Ini:</p>
+                <div class="flex flex-wrap gap-1.5 pt-0.5">
+                    @foreach($salesKpi['inactive_agents'] as $name)
+                        <span class="px-2.5 py-1 rounded-full bg-white border border-rose-200 text-rose-700 font-bold text-[11px]">{{ $name }}</span>
+                    @endforeach
+                </div>
+            </div>
+        </div>
+        @endif
+
+        {{-- Pengaturan Skema Bonus Fleksibel (Bisa Diubah Langsung oleh Bu Direktur) --}}
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                    <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">⚙️ Simulator &amp; Skema Tarif Bonus Sales</h3>
+                    <p class="text-[11px] text-slate-500">Ubah nominal di bawah untuk menghitung otomatis estimasi bonus tiap PIC pada tabel leaderboard.</p>
+                </div>
+                <span class="text-[10px] font-bold px-2.5 py-1 rounded-full bg-slate-100 text-slate-600">Bobot KPI: Awal 25% · Tengah 30% · Akhir 45%</span>
+            </div>
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                    <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Bonus / Qualified (Rp)</label>
+                    <input type="number" wire:model.live.debounce.300ms="bonusPerQualified" min="0" step="5000"
+                        class="w-full text-xs font-bold border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Bonus Flat / Won Deal (Rp)</label>
+                    <input type="number" wire:model.live.debounce.300ms="bonusPerWon" min="0" step="10000"
+                        class="w-full text-xs font-bold border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Komisi Deal Value (%)</label>
+                    <input type="number" wire:model.live.debounce.300ms="bonusPercentDeal" min="0" max="50" step="0.5"
+                        class="w-full text-xs font-bold border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white">
+                </div>
+                <div>
+                    <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Bonus SLA Cepat ≤30m (Rp)</label>
+                    <input type="number" wire:model.live.debounce.300ms="bonusSlaFast" min="0" step="10000"
+                        class="w-full text-xs font-bold border border-slate-200 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white">
+                </div>
+            </div>
+        </div>
+
+        {{-- Tabel Leaderboard KPI 3-Tahap --}}
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+                <h3 class="text-xs font-extrabold uppercase tracking-wider text-slate-800">🏆 Leaderboard Kinerja &amp; Bonus PIC Sales</h3>
+                <span class="text-[11px] text-slate-500">{{ count($salesKpi['rows']) }} anggota tim internal</span>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse">
+                    <thead>
+                        <tr class="border-b border-slate-200 bg-slate-50/70 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                            <th class="px-4 py-3">#</th>
+                            <th class="px-4 py-3">Nama PIC / Agent</th>
+                            <th class="px-4 py-3 text-center">Tahap 1: Awal<br><span class="font-normal normal-case text-slate-400">Leads · Balasan · SLA</span></th>
+                            <th class="px-4 py-3 text-center">Tahap 2: Tengah<br><span class="font-normal normal-case text-slate-400">Qualified · Follow-Up</span></th>
+                            <th class="px-4 py-3 text-center">Tahap 3: Akhir<br><span class="font-normal normal-case text-slate-400">Won · Conv · Value</span></th>
+                            <th class="px-4 py-3 text-center">Skor KPI</th>
+                            <th class="px-4 py-3 text-right">Estimasi Bonus</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100 text-xs">
+                        @foreach($salesKpi['rows'] as $idx => $r)
+                        <tr class="{{ $r['is_inactive'] ? 'bg-rose-50/40' : 'hover:bg-slate-50/70' }} transition">
+                            <td class="px-4 py-3.5 font-black text-slate-400">
+                                @if($idx === 0 && !$r['is_inactive']) 🥇
+                                @elseif($idx === 1 && !$r['is_inactive']) 🥈
+                                @elseif($idx === 2 && !$r['is_inactive']) 🥉
+                                @else {{ $idx + 1 }} @endif
+                            </td>
+                            <td class="px-4 py-3.5">
+                                <div class="font-bold text-slate-900">{{ $r['name'] }}</div>
+                                <div class="flex items-center gap-1.5 mt-0.5">
+                                    <span class="text-[10px] text-slate-400 uppercase">{{ $r['role'] }}</span>
+                                    @if($r['is_inactive'])
+                                        <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-rose-100 text-rose-700">0 Respon</span>
+                                    @elseif($r['sla_fast_bonus'] > 0)
+                                        <span class="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">⚡ Fast SLA</span>
+                                    @endif
+                                </div>
+                            </td>
+                            <td class="px-4 py-3.5 text-center">
+                                <div class="font-bold text-slate-800">{{ $r['total_leads'] }} leads · {{ $r['wa_replies'] }} WA</div>
+                                <div class="text-[10px] mt-0.5 {{ $r['sla_breach'] > 0 ? 'text-rose-600 font-bold' : 'text-slate-500' }}">
+                                    SLA: {{ $r['avg_response_min'] !== null ? $r['avg_response_min'] . ' mnt' : '-' }}
+                                    @if($r['sla_breach'] > 0) · {{ $r['sla_breach'] }} breach @endif
+                                </div>
+                                <span class="text-[10px] font-bold text-indigo-600">Skor {{ $r['stage1_score'] }}/25</span>
+                            </td>
+                            <td class="px-4 py-3.5 text-center">
+                                <div class="font-bold text-slate-800">{{ $r['mid_stage_count'] }} Qualified+</div>
+                                <div class="text-[10px] text-slate-500 mt-0.5">{{ $r['active_followups'] }} jadwal aktif</div>
+                                <span class="text-[10px] font-bold text-amber-600">Skor {{ $r['stage2_score'] }}/30</span>
+                            </td>
+                            <td class="px-4 py-3.5 text-center">
+                                <div class="font-bold text-emerald-700">{{ $r['won_count'] }} Won ({{ $r['conversion_rate'] }}%)</div>
+                                <div class="text-[10px] text-slate-600 font-semibold mt-0.5">Rp {{ number_format($r['won_value'], 0, ',', '.') }}</div>
+                                <span class="text-[10px] font-bold text-emerald-600">Skor {{ $r['stage3_score'] }}/45</span>
+                            </td>
+                            <td class="px-4 py-3.5 text-center">
+                                @php
+                                    $kpiBadge = $r['kpi_score'] >= 75
+                                        ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                                        : ($r['kpi_score'] >= 40 ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-rose-100 text-rose-700 border-rose-200');
+                                @endphp
+                                <span class="inline-block px-2.5 py-1 rounded-xl border text-sm font-black {{ $kpiBadge }}">
+                                    {{ $r['kpi_score'] }}
+                                </span>
+                            </td>
+                            <td class="px-4 py-3.5 text-right">
+                                <div class="font-black text-slate-900 text-sm">Rp {{ number_format($r['estimated_bonus'], 0, ',', '.') }}</div>
+                            </td>
+                        </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    @else
     {{-- Executive Minimalist KPI Strip (Compact & Calm) --}}
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <button type="button" wire:click="setFilter('new')"
@@ -369,21 +564,21 @@
                                                 @endif
                                             </div>
                                             @if($msg->message_type === 'sticker' && $msg->media_url)
-                                                <div class="my-1">
+                                                <button type="button" @click="openMedia('image', @js($msg->media_url), 'Stiker WhatsApp')" class="block my-1 cursor-pointer hover:opacity-90 transition">
                                                     <img src="{{ $msg->media_url }}" alt="Stiker WhatsApp" style="width: 124px; height: 124px; object-fit: contain; border-radius: 8px;" loading="lazy">
-                                                </div>
+                                                </button>
                                             @elseif($msg->message_type === 'image' && $msg->media_url)
-                                                <a href="{{ $msg->media_url }}" target="_blank" class="block my-1">
+                                                <button type="button" @click="openMedia('image', @js($msg->media_url), @js($msg->body && $msg->body !== '[Gambar]' ? $msg->body : 'Foto WhatsApp'))" class="block my-1 cursor-pointer hover:opacity-95 transition text-left">
                                                     <img src="{{ $msg->media_url }}" alt="Gambar WhatsApp" style="max-height: 220px; width: auto; border-radius: 10px; object-fit: cover;" loading="lazy">
-                                                </a>
+                                                </button>
                                                 @if($msg->body && $msg->body !== '[Gambar]')
                                                     <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
                                                 @endif
                                             @elseif($msg->message_type === 'document' && $msg->media_url)
-                                                <a href="{{ $msg->media_url }}" target="_blank" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold my-1 transition" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                <button type="button" @click="openMedia('document', @js($msg->media_url), @js($msg->body ?: 'Dokumen WhatsApp'))" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold my-1 transition cursor-pointer" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
                                                     <span>📄</span>
-                                                    <span class="underline">Buka / Unduh Dokumen</span>
-                                                </a>
+                                                    <span class="underline">Preview Dokumen</span>
+                                                </button>
                                                 @if($msg->body)
                                                     <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
                                                 @endif
@@ -650,6 +845,7 @@
             @endif
         </div>
     </div>
+    @endif
 
     {{-- Manual Lead Creation Modal --}}
     <div x-show="showModal" class="fixed inset-0 z-50 flex items-center justify-center overflow-x-hidden overflow-y-auto outline-none focus:outline-none" style="display: none;">
@@ -843,5 +1039,38 @@
         </div>
     </div>
     @endif
+
+    {{-- Fullscreen Media & Document Preview Modal (Image, Sticker & PDF/Doc) --}}
+    <div x-show="mediaPreview.open" style="display: none; z-index: 10020;"
+         class="fixed inset-0 bg-slate-900/80 flex items-center justify-center p-4 sm:p-6 backdrop-blur-sm"
+         @click.self="mediaPreview.open = false">
+        <div class="bg-white rounded-2xl shadow-2xl w-full max-w-5xl flex flex-col overflow-hidden" style="max-height: 92vh;">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <span x-text="mediaPreview.type === 'document' ? '📄' : '🖼️'"></span>
+                    <h3 class="text-xs sm:text-sm font-bold truncate" x-text="mediaPreview.title"></h3>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                    <a :href="mediaPreview.url" download class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition">
+                        ⬇ Unduh
+                    </a>
+                    <a :href="mediaPreview.url" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition">
+                        ↗ Tab Baru
+                    </a>
+                    <button type="button" @click="mediaPreview.open = false" class="p-1.5 rounded-lg bg-white/10 hover:bg-rose-600 text-white transition text-sm font-bold leading-none">
+                        ✕
+                    </button>
+                </div>
+            </div>
+            <div class="flex-1 overflow-auto bg-slate-100 p-4 flex items-center justify-center" style="min-height: 360px;">
+                <template x-if="mediaPreview.type === 'image'">
+                    <img :src="mediaPreview.url" :alt="mediaPreview.title" class="rounded-xl shadow-lg bg-white" style="max-height: 76vh; max-width: 100%; object-fit: contain;">
+                </template>
+                <template x-if="mediaPreview.type === 'document'">
+                    <iframe :src="mediaPreview.url" class="w-full rounded-xl border border-slate-200 bg-white" style="height: 76vh;"></iframe>
+                </template>
+            </div>
+        </div>
+    </div>
 
 </div>
