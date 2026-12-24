@@ -138,11 +138,11 @@
         </div>
     </div>
 
-    {{-- Main 3-Column WhatsApp CRM Workspace --}}
-    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden grid grid-cols-1 lg:grid-cols-12" style="height: calc(100vh - 255px); min-height: 600px;">
+    {{-- Main 3-Column WhatsApp CRM Workspace (inline flex agar 100% stabil tanpa bergantung class col-span baru) --}}
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col lg:flex-row" style="height: calc(100vh - 255px); min-height: 600px;">
 
-        {{-- COLUMN 1 (4/12): Compact Conversation & Lead List --}}
-        <div class="lg:col-span-4 border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-hidden bg-white">
+        {{-- COLUMN 1: Compact Conversation & Lead List (340px fixed on desktop) --}}
+        <div class="border-b lg:border-b-0 lg:border-r border-slate-200 flex flex-col overflow-hidden bg-white shrink-0 w-full lg:w-auto" style="flex: 0 0 340px; max-width: 100%;">
             <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
                 <div class="flex items-center gap-2 min-w-0">
                     <span class="text-xs font-extrabold text-slate-800 uppercase tracking-wider">Percakapan</span>
@@ -243,8 +243,8 @@
             </div>
         </div>
 
-        {{-- COLUMN 2 & 3 (8/12): Live WhatsApp Chat + CRM Sidebar --}}
-        <div class="lg:col-span-8 flex flex-col overflow-hidden bg-slate-50">
+        {{-- COLUMN 2 & 3: Live WhatsApp Chat + CRM Sidebar (flex: 1 fills all remaining width) --}}
+        <div class="flex flex-col overflow-hidden bg-slate-50" style="flex: 1 1 0%; min-width: 0;">
             @if(!$selectedLead)
                 {{-- Empty State / Executive Monitor --}}
                 <div class="flex-1 overflow-y-auto p-6 flex flex-col justify-center max-w-2xl mx-auto w-full space-y-5">
@@ -347,11 +347,11 @@
                     </button>
                 </div>
 
-                {{-- Inner Split: Center Live Chat (7/12) + Right CRM Info Sidebar (5/12) --}}
-                <div class="flex-1 grid grid-cols-1 xl:grid-cols-12 overflow-hidden">
+                {{-- Inner Split: Center Live Chat (flex: 1) + Right CRM Info Sidebar (310px) --}}
+                <div class="flex-1 flex flex-col xl:flex-row overflow-hidden" style="min-height: 0;">
 
                     {{-- CENTER PANEL: Full-Height Comfortable WhatsApp Chat --}}
-                    <div :class="mobileTab === 'chat' ? 'flex' : 'hidden xl:flex'" class="xl:col-span-7 flex-col overflow-hidden border-r border-slate-200" style="background-color: #f3efe8;">
+                    <div :class="mobileTab === 'chat' ? 'flex' : 'hidden xl:flex'" class="flex-col overflow-hidden border-r border-slate-200" style="flex: 1 1 0%; min-width: 0; background-color: #f3efe8;">
                         @if($selectedLead->hasValidPhone())
                             {{-- Live Chat Messages --}}
                             <div wire:poll.8s class="flex-1 overflow-y-auto p-4 space-y-3">
@@ -454,7 +454,7 @@
                     </div>
 
                     {{-- RIGHT PANEL: Compact CRM Pipeline, Assign PIC & Notes --}}
-                    <div :class="mobileTab === 'crm' ? 'flex' : 'hidden xl:flex'" class="xl:col-span-5 flex-col overflow-y-auto bg-white p-4 space-y-4">
+                    <div :class="mobileTab === 'crm' ? 'flex' : 'hidden xl:flex'" class="flex-col overflow-y-auto bg-white p-4 space-y-4 shrink-0" style="flex: 0 0 310px; max-width: 100%;">
 
                         {{-- Stage Pipeline --}}
                         <div class="space-y-2">
