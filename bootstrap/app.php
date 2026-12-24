@@ -77,6 +77,39 @@ return Application::configure(basePath: dirname(__DIR__))
                 return redirect('/admin/dashboard');
             }
         });
+
+        // Tangani 419 Page Expired (CSRF stale di mobile/PWA/LiteSpeed) agar tidak buntu di layar hitam
+        $exceptions->render(function (
+            \Illuminate\Session\TokenMismatchException $e,
+            \Illuminate\Http\Request $request
+        ) {
+            if ($request->expectsJson()) {
+                return response()->json(['message' => 'Sesi halaman kedaluwarsa, silakan muat ulang.'], 419);
+            }
+
+            $target = $request->is('login') || $request->is('logout')
+                ? route('login')
+                : url()->previous();
+
+            return redirect($target)
+                ->withInput($request->except(['password', '_token']))
+                ->with('status', 'Sesi halaman diperbarui otomatis. Silakan ulangi sekali lagi.');
+        });
+
+        $exceptions->render(function (
+            \Symfony\Component\HttpKernel\Exception\HttpException $e,
+            \Illuminate\Http\Request $request
+        ) {
+            if ($e->getStatusCode() === 419 && !$request->expectsJson()) {
+                $target = $request->is('login') || $request->is('logout')
+                    ? route('login')
+                    : url()->previous();
+
+                return redirect($target)
+                    ->withInput($request->except(['password', '_token']))
+                    ->with('status', 'Sesi halaman diperbarui otomatis. Silakan ulangi sekali lagi.');
+            }
+        });
     })
 
     ->create();
