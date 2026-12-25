@@ -426,6 +426,11 @@ Route::middleware(['auth', 'admin'])->group(function () {
     Route::post('/admin/push/subscribe', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'subscribe'])->name('admin.push.subscribe');
     Route::post('/admin/push/unsubscribe', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'unsubscribe'])->name('admin.push.unsubscribe');
     Route::post('/admin/push/test', [\App\Http\Controllers\Admin\PushSubscriptionController::class, 'test'])->name('admin.push.test');
+
+    // MORA AI Export (PDF / Word / Excel)
+    Route::get('/admin/mora-ai/export/{messageId}/pdf', [\App\Http\Controllers\Admin\MoraAiExportController::class, 'exportPdf'])->name('admin.mora-ai.export.pdf');
+    Route::get('/admin/mora-ai/export/{messageId}/word', [\App\Http\Controllers\Admin\MoraAiExportController::class, 'exportWord'])->name('admin.mora-ai.export.word');
+    Route::get('/admin/mora-ai/export/{messageId}/excel', [\App\Http\Controllers\Admin\MoraAiExportController::class, 'exportExcel'])->name('admin.mora-ai.export.excel');
 });
 
 // --- ADMIN ACCOUNTING ---

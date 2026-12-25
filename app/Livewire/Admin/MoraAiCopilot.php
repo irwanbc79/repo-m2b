@@ -8,9 +8,12 @@ use App\Services\MoraAiCopilotService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Component;
+use Livewire\WithFileUploads;
 
 class MoraAiCopilot extends Component
 {
+    use WithFileUploads;
+
     public bool $isOpen = false;
     public bool $isExpanded = true; // Default 3/4 layar agar langsung lega & nyaman seperti ChatGPT
     public bool $showSettings = false;
@@ -19,6 +22,9 @@ class MoraAiCopilot extends Component
     public string $mode = 'expert';
     public string $model = 'netra-deepseek-v4.1-flash';
     public string $prompt = '';
+    public $attachment = null;
+    public ?string $pastedImageData = null;
+    public ?string $pastedImageName = null;
     public ?string $errorMessage = null;
 
     // Admin Skill Prompt Editor
@@ -45,6 +51,17 @@ class MoraAiCopilot extends Component
     {
         $u = Auth::user();
         return $u && $u->hasRole(['admin', 'super_admin', 'director']);
+    }
+
+    public function canSelectModel(): bool
+    {
+        $u = Auth::user();
+        return $u && app(MoraAiCopilotService::class)->canSelectModel($u);
+    }
+
+    public function clearAttachment(): void
+    {
+        $this->reset(['attachment', 'pastedImageData', 'pastedImageName']);
     }
 
     public function toggleOpen(): void
@@ -125,11 +142,53 @@ class MoraAiCopilot extends Component
         }
 
         $text = trim($this->prompt);
-        if ($text === '') {
+        $hasAttachment = $this->attachment !== null || filled($this->pastedImageData);
+        if ($text === '' && !$hasAttachment) {
             return;
         }
 
         $this->errorMessage = null;
+        $attachments = [];
+
+        if ($this->attachment) {
+            $this->validate([
+                'attachment' => 'file|max:10240|mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,xls,xlsx,csv,txt',
+            ], [
+                'attachment.max'   => 'Ukuran lampiran maksimal 10 MB.',
+                'attachment.mimes' => 'Format didukung: Gambar (JPG/PNG/WEBP), PDF, Word, Excel, CSV, TXT.',
+            ]);
+
+            $origName = $this->attachment->getClientOriginalName();
+            $mime = (string) $this->attachment->getMimeType();
+            $ext = strtolower((string) $this->attachment->getClientOriginalExtension());
+            $realPath = $this->attachment->getRealPath();
+
+            if (str_starts_with($mime, 'image/') && $realPath) {
+                $b64 = base64_encode((string) file_get_contents($realPath));
+                $attachments[] = [
+                    'kind'     => 'image',
+                    'name'     => $origName,
+                    'mime'     => $mime,
+                    'data_url' => "data:{$mime};base64,{$b64}",
+                ];
+            } elseif ($realPath) {
+                $attachments[] = [
+                    'kind' => 'document',
+                    'name' => $origName,
+                    'mime' => $mime,
+                    'text' => MoraAiCopilotService::extractDocumentText($realPath, $ext),
+                ];
+            }
+        }
+
+        if (filled($this->pastedImageData) && str_starts_with((string) $this->pastedImageData, 'data:image/')) {
+            $attachments[] = [
+                'kind'     => 'image',
+                'name'     => $this->pastedImageName ?: 'Screenshot_Paste.png',
+                'data_url' => $this->pastedImageData,
+            ];
+        }
+
         $user = Auth::user();
 
         $conversation = $this->activeConversationId
@@ -147,14 +206,15 @@ class MoraAiCopilot extends Component
             $this->activeConversationId = $conversation->id;
         }
 
-        $this->prompt = '';
+        $this->reset(['prompt', 'attachment', 'pastedImageData', 'pastedImageName']);
 
         $result = app(MoraAiCopilotService::class)->sendMessage(
             $user,
             $conversation,
             $text,
             $this->model,
-            $this->mode
+            $this->mode,
+            $attachments
         );
 
         if (!$result['ok']) {

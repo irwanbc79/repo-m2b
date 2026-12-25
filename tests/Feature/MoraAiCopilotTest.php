@@ -182,4 +182,55 @@ class MoraAiCopilotTest extends TestCase
 
         Http::assertSent(fn ($req) => !str_contains($req['messages'][0]['content'], 'Invoice Belum Lunas:'));
     }
+
+    public function test_staff_model_is_locked_and_pasted_image_and_exports_work(): void
+    {
+        config(['services.apicoid.api_key' => 'test_apicoid_key']);
+
+        Http::fake([
+            'https://use.api.co.id/ai/v1/chat/completions' => Http::response([
+                'model'   => 'netra-deepseek-v4.1-flash',
+                'choices' => [[
+                    'message' => [
+                        'role'    => 'assistant',
+                        'content' => "| Komponen | Nilai |\n|---|---|\n| Bea Masuk | Rp 1.000.000 |\n| PPN Impor | Rp 1.100.000 |",
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $staff = User::factory()->create(['role' => 'staff_operations', 'name' => 'Tasya']);
+        $otherStaff = User::factory()->create(['role' => 'staff_sales', 'name' => 'Nurul']);
+        $this->actingAs($staff);
+
+        Livewire::test(MoraAiCopilot::class)
+            ->call('toggleOpen')
+            ->set('model', 'kimi-k3') // Staf coba paksa model mahal -> harus tetap dikunci ke flash!
+            ->set('pastedImageData', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=')
+            ->set('pastedImageName', 'BL_Scan.png')
+            ->set('prompt', 'Cek dokumen ini')
+            ->call('send')
+            ->assertHasNoErrors();
+
+        Http::assertSent(fn ($req) => $req['model'] === 'netra-deepseek-v4.1-flash'
+            && is_array($req['messages'][1]['content'])
+            && ($req['messages'][1]['content'][1]['type'] ?? '') === 'image_url');
+
+        $assistantMsg = \App\Models\MoraAiMessage::where('role', 'assistant')->latest('id')->firstOrFail();
+
+        // Pemilik percakapan bisa export PDF, Word, Excel
+        $this->actingAs($staff)->get("/admin/mora-ai/export/{$assistantMsg->id}/pdf")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/pdf');
+        $this->actingAs($staff)->get("/admin/mora-ai/export/{$assistantMsg->id}/word")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/msword; charset=UTF-8');
+        $this->actingAs($staff)->get("/admin/mora-ai/export/{$assistantMsg->id}/excel")
+            ->assertOk()
+            ->assertHeader('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+
+        // Staf lain tidak boleh download riwayat AI milik Tasya (403)
+        $this->actingAs($otherStaff)->get("/admin/mora-ai/export/{$assistantMsg->id}/pdf")
+            ->assertStatus(403);
+    }
 }

@@ -83,12 +83,18 @@
                 </div>
 
                 <div class="flex items-center gap-1.5 shrink-0">
+                    @if($this->canSelectModel())
                     <select wire:model.live="model"
                             class="hidden sm:block text-[11px] font-bold bg-white/15 text-white border border-white/20 rounded-lg px-2 py-1 focus:outline-none">
                         @foreach($models as $mKey => $mLabel)
                             <option value="{{ $mKey }}" class="text-slate-900">{{ $mLabel }}</option>
                         @endforeach
                     </select>
+                    @else
+                    <span class="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 text-[10px] font-bold text-indigo-100">
+                        ⚡ MORA Flash
+                    </span>
+                    @endif
 
                     @if($this->canEditSkill())
                     <button type="button" wire:click="openSkillEditor" title="Pengaturan Skill & Prompt MORA AI"
@@ -299,15 +305,32 @@
                                                 <div class="whitespace-pre-wrap break-words">{{ $msg->content }}</div>
                                             @endif
                                             @if($msg->role === 'assistant')
-                                                <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-[10px] text-slate-400">
+                                                <div class="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-[10px] text-slate-400">
                                                     <span>✨ {{ $msg->model ?: $model }} · {{ $msg->created_at?->format('H:i') }}</span>
-                                                    <button type="button"
-                                                            x-data="{ copied: false }"
-                                                            @click="navigator.clipboard.writeText(@js($msg->content)); copied = true; setTimeout(() => copied = false, 1500)"
-                                                            class="font-bold text-indigo-600 hover:text-indigo-800">
-                                                        <span x-show="!copied">📋 Salin</span>
-                                                        <span x-show="copied">✓ Tersalin</span>
-                                                    </button>
+                                                    <div class="flex flex-wrap items-center gap-1.5">
+                                                        <button type="button"
+                                                                x-data="{ copied: false }"
+                                                                @click="navigator.clipboard.writeText(@js($msg->content)); copied = true; setTimeout(() => copied = false, 1500)"
+                                                                class="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 transition">
+                                                            <span x-show="!copied">📋 Salin</span>
+                                                            <span x-show="copied">✓ Tersalin</span>
+                                                        </button>
+                                                        <a href="{{ route('admin.mora-ai.export.pdf', $msg->id) }}" target="_blank"
+                                                           class="px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold transition"
+                                                           title="Download sebagai PDF ber-kop resmi M2B">
+                                                            📄 PDF
+                                                        </a>
+                                                        <a href="{{ route('admin.mora-ai.export.word', $msg->id) }}" target="_blank"
+                                                           class="px-2 py-0.5 rounded-md bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold transition"
+                                                           title="Download sebagai dokumen Word siap edit">
+                                                            📝 Word
+                                                        </a>
+                                                        <a href="{{ route('admin.mora-ai.export.excel', $msg->id) }}" target="_blank"
+                                                           class="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-bold transition"
+                                                           title="Export tabel/poin ke Microsoft Excel (.xlsx)">
+                                                            📊 Excel
+                                                        </a>
+                                                    </div>
                                                 </div>
                                             @endif
                                         </div>
@@ -329,21 +352,71 @@
                             @endif
                         </div>
 
-                        {{-- Input Composer --}}
-                        <form wire:submit.prevent="send" class="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0">
+                        {{-- Input Composer (Enter kirim + Paste Gambar Cmd+V/Ctrl+V + Tombol Lampiran) --}}
+                        <form wire:submit.prevent="send"
+                              x-data="{
+                                  handlePaste(e) {
+                                      const items = e.clipboardData?.items || [];
+                                      for (const item of items) {
+                                          if (item.type && item.type.startsWith('image/')) {
+                                              e.preventDefault();
+                                              const file = item.getAsFile();
+                                              if (!file) return;
+                                              const reader = new FileReader();
+                                              reader.onload = (ev) => {
+                                                  $wire.set('pastedImageData', ev.target.result);
+                                                  $wire.set('pastedImageName', file.name || 'Screenshot_Paste.png');
+                                              };
+                                              reader.readAsDataURL(file);
+                                              return;
+                                          }
+                                      }
+                                  }
+                              }"
+                              class="p-3 sm:p-4 bg-white border-t border-slate-200 shrink-0">
+
+                            {{-- Preview Lampiran / Gambar Paste --}}
+                            @if($attachment || $pastedImageData)
+                            <div class="mb-2 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-2 text-xs">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    @if($pastedImageData)
+                                        <img src="{{ $pastedImageData }}" alt="Preview" class="w-9 h-9 rounded-lg object-cover border border-indigo-200 shrink-0">
+                                        <span class="font-bold text-indigo-900 truncate">🖼️ {{ $pastedImageName ?: 'Screenshot_Paste.png' }}</span>
+                                    @elseif($attachment)
+                                        <span class="text-base">📎</span>
+                                        <span class="font-bold text-indigo-900 truncate">{{ $attachment->getClientOriginalName() }}</span>
+                                    @endif
+                                </div>
+                                <button type="button" wire:click="clearAttachment" class="text-rose-600 hover:text-rose-800 font-black px-1.5">✕</button>
+                            </div>
+                            @endif
+
+                            @error('attachment')
+                                <p class="text-[11px] text-rose-600 font-semibold mb-1.5">⚠️ {{ $message }}</p>
+                            @enderror
+
                             <div class="flex items-end gap-2">
+                                <label title="Lampirkan Gambar, PDF, Excel, Word, atau CSV (maks 10MB)"
+                                       class="w-10 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 flex items-center justify-center cursor-pointer transition shrink-0 text-base">
+                                    📎
+                                    <input type="file" wire:model="attachment" accept=".jpg,.jpeg,.png,.webp,.gif,.pdf,.doc,.docx,.xls,.xlsx,.csv,.txt" class="hidden">
+                                </label>
+
                                 <textarea wire:model="prompt"
                                           rows="2"
-                                          placeholder="Tanyakan seputar shipment, dokumen PIB/PEB, HS Code, draf balasan customer..."
+                                          placeholder="Tanyakan apa saja... (Enter kirim · Shift+Enter baris baru · Cmd+V/Ctrl+V tempel gambar)"
                                           @keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); $wire.send(); }"
+                                          @paste="handlePaste($event)"
                                           class="flex-1 text-xs sm:text-sm border border-slate-300 rounded-xl px-3.5 py-2.5 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-300 resize-none"></textarea>
+
                                 <button type="submit" wire:loading.attr="disabled"
                                         class="px-4 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black transition shadow-sm shrink-0">
-                                    Kirim ↗
+                                    <span wire:loading.remove wire:target="send,attachment">Kirim ↗</span>
+                                    <span wire:loading wire:target="send,attachment">...</span>
                                 </button>
                             </div>
                             <div class="text-[10px] text-slate-400 mt-1.5 flex items-center justify-between">
-                                <span>Enter kirim · Shift+Enter baris baru</span>
+                                <span>Enter kirim · Shift+Enter baris baru · 📎 / Paste gambar didukung</span>
                                 <span>Verifikasi tarif/aturan final tetap ke INTR / DJBC</span>
                             </div>
                         </form>

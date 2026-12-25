@@ -42,6 +42,11 @@ class MoraAiCopilotService
         return filled(config('services.apicoid.api_key'));
     }
 
+    public function canSelectModel(User $user): bool
+    {
+        return $user->hasRole(['admin', 'super_admin', 'director']);
+    }
+
     /**
      * Daftar mode kerja yang diizinkan sesuai role/permission staf (Least-Privilege RBAC).
      */
@@ -77,8 +82,9 @@ class MoraAiCopilotService
     }
 
     /**
-     * Kirim pesan staf ke Api.co.id AI Gateway dengan M2B AI Expert System + konteks shipment otomatis.
+     * Kirim pesan staf ke Api.co.id AI Gateway dengan M2B AI Expert System + konteks shipment & lampiran otomatis.
      *
+     * @param  array<int, array{kind: string, name: string, mime?: string, data_url?: string, text?: string}>  $attachments
      * @return array{ok: bool, message?: MoraAiMessage, error?: string}
      */
     public function sendMessage(
@@ -86,7 +92,8 @@ class MoraAiCopilotService
         MoraAiConversation $conversation,
         string $userContent,
         ?string $overrideModel = null,
-        ?string $overrideMode = null
+        ?string $overrideMode = null,
+        array $attachments = []
     ): array {
         if (!$this->isConfigured()) {
             return [
@@ -103,46 +110,64 @@ class MoraAiCopilotService
         }
 
         $setting = MoraAiSetting::current();
-        $model = $overrideModel ?: ($conversation->model ?: $setting->default_model);
+        // Kunci model untuk staf non-eksekutif agar biaya saldo AI tetap super hemat
+        $model = $this->canSelectModel($user)
+            ? ($overrideModel ?: ($conversation->model ?: $setting->default_model))
+            : ($setting->default_model ?: 'netra-deepseek-v4.1-flash');
+
         $allowedModes = $this->allowedModesFor($user);
         $requestedMode = $overrideMode ?: ($conversation->mode ?: 'expert');
         $mode = array_key_exists($requestedMode, $allowedModes) ? $requestedMode : 'expert';
 
-        // Simpan pesan user terlebih dahulu
+        // Format pesan user yang disimpan di riwayat (cantumkan nama lampiran jika ada)
+        $attachmentLabels = array_map(fn ($a) => '📎 ' . ($a['name'] ?? 'Lampiran'), $attachments);
+        $storedUserText = trim($userContent);
+        if (!empty($attachmentLabels)) {
+            $storedUserText = trim($storedUserText . "\n\n" . implode(' · ', $attachmentLabels));
+        }
+
         $conversation->messages()->create([
             'role'    => 'user',
-            'content' => $userContent,
+            'content' => $storedUserText,
         ]);
 
         // Perbarui judul otomatis bila masih "Diskusi Baru"
         if ($conversation->title === 'Diskusi Baru' || blank($conversation->title)) {
-            $conversation->title = Str::limit(preg_replace('/\s+/', ' ', trim($userContent)), 70);
+            $titleSeed = trim($userContent) !== '' ? $userContent : ($attachmentLabels[0] ?? 'Diskusi Baru');
+            $conversation->title = Str::limit(preg_replace('/\s+/', ' ', $titleSeed), 70);
         }
         $conversation->mode = $mode;
         $conversation->model = $model;
         $conversation->last_message_at = now();
         $conversation->save();
 
-        // Bangun System Prompt + Mode + Konteks Staf + Konteks Shipment (jika disebutkan)
+        // Bangun System Prompt + Mode + Konteks Staf + Konteks Live ERP
         $systemPrompt = $this->buildSystemPrompt($setting, $user, $mode, $userContent);
 
-        // Ambil 16 pesan terakhir untuk menjaga konteks tetap tajam & hemat token
-        $history = $conversation->messages()
+        // Ambil 15 pesan sebelumnya (tidak termasuk pesan terakhir yang akan dibangun khusus bila ada lampiran)
+        $historyModels = $conversation->messages()
             ->latest('id')
             ->take(16)
             ->get()
             ->reverse()
-            ->map(fn (MoraAiMessage $m) => [
-                'role'    => $m->role,
-                'content' => $m->content,
-            ])
-            ->values()
-            ->all();
+            ->values();
 
-        $messages = array_merge(
-            [['role' => 'system', 'content' => $systemPrompt]],
-            $history
-        );
+        $messages = [['role' => 'system', 'content' => $systemPrompt]];
+        $lastIdx = $historyModels->count() - 1;
+
+        foreach ($historyModels as $idx => $m) {
+            if ($idx === $lastIdx && !empty($attachments)) {
+                $messages[] = [
+                    'role'    => 'user',
+                    'content' => $this->buildCurrentTurnContent($userContent, $attachments),
+                ];
+            } else {
+                $messages[] = [
+                    'role'    => $m->role,
+                    'content' => $m->content,
+                ];
+            }
+        }
 
         $baseUrl = rtrim((string) config('services.apicoid.base_url', 'https://use.api.co.id'), '/');
         $apiKey = trim((string) config('services.apicoid.api_key'));
@@ -469,6 +494,115 @@ class MoraAiCopilotService
         usort($scored, fn ($a, $b) => $b['hits'] <=> $a['hits']);
 
         return collect(array_slice(array_column($scored, 'customer'), 0, 3));
+    }
+
+    /**
+     * Bangun konten multimodal (teks + gambar base64 + ekstraksi dokumen) untuk pesan user saat ini.
+     */
+    protected function buildCurrentTurnContent(string $userText, array $attachments): string|array
+    {
+        $textBuffer = trim($userText) !== '' ? trim($userText) : 'Tolong analisa lampiran berikut secara teliti sesuai M2B AI Expert System.';
+        $imageParts = [];
+
+        foreach ($attachments as $att) {
+            if (($att['kind'] ?? '') === 'image' && !empty($att['data_url'])) {
+                $imageParts[] = [
+                    'type'      => 'image_url',
+                    'image_url' => ['url' => $att['data_url']],
+                ];
+            } elseif (!empty($att['text'])) {
+                $textBuffer .= "\n\n--- ISI LAMPIRAN: " . ($att['name'] ?? 'Dokumen') . " ---\n"
+                    . Str::limit((string) $att['text'], 14000, "\n[...dipotong karena terlalu panjang]");
+            }
+        }
+
+        if (empty($imageParts)) {
+            return $textBuffer;
+        }
+
+        return array_merge(
+            [['type' => 'text', 'text' => $textBuffer]],
+            $imageParts
+        );
+    }
+
+    /**
+     * Ekstrak teks dari file unggahan (.txt, .csv, .xlsx, .xls, .docx, .pdf berbasis teks).
+     */
+    public static function extractDocumentText(string $realPath, string $extension): string
+    {
+        $ext = strtolower($extension);
+
+        try {
+            if (in_array($ext, ['txt', 'md', 'json', 'xml', 'log'], true)) {
+                return (string) @file_get_contents($realPath);
+            }
+
+            if (in_array($ext, ['csv', 'xlsx', 'xls'], true)) {
+                $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($realPath);
+                $lines = [];
+                foreach ($spreadsheet->getAllSheets() as $sheet) {
+                    $lines[] = '=== Sheet: ' . $sheet->getTitle() . ' ===';
+                    $rows = $sheet->toArray(null, true, true, false);
+                    foreach (array_slice($rows, 0, 120) as $r) {
+                        $vals = array_map(fn ($v) => trim((string) $v), $r);
+                        if (implode('', $vals) !== '') {
+                            $lines[] = implode(' | ', $vals);
+                        }
+                    }
+                }
+                return implode("\n", $lines);
+            }
+
+            if ($ext === 'docx' && class_exists(\ZipArchive::class)) {
+                $zip = new \ZipArchive();
+                if ($zip->open($realPath) === true) {
+                    $xml = $zip->getFromName('word/document.xml');
+                    $zip->close();
+                    if (is_string($xml)) {
+                        $xml = str_replace(['</w:p>', '</w:tr>', '</w:tc>'], ["\n", "\n", ' | '], $xml);
+                        return trim(html_entity_decode(strip_tags($xml), ENT_QUOTES | ENT_XML1, 'UTF-8'));
+                    }
+                }
+            }
+
+            if ($ext === 'pdf') {
+                $raw = (string) @file_get_contents($realPath);
+                $extracted = self::extractBasicPdfText($raw);
+                if (strlen(trim($extracted)) >= 20) {
+                    return $extracted;
+                }
+                return '[Catatan sistem: File PDF ini kemungkinan hasil scan gambar sehingga teks tidak terbaca langsung. Sarankan staf untuk screenshot/foto halamannya lalu paste (Ctrl+V/Cmd+V) atau upload sebagai gambar agar bisa dibaca detail.]';
+            }
+        } catch (\Throwable $e) {
+            Log::warning('MoraAiCopilotService extractDocumentText error: ' . $e->getMessage());
+        }
+
+        return '';
+    }
+
+    protected static function extractBasicPdfText(string $raw): string
+    {
+        $chunks = [];
+        if (preg_match_all('/stream\r?\n(.*?)\r?\nendstream/s', $raw, $matches)) {
+            foreach ($matches[1] as $stream) {
+                $decoded = @gzuncompress($stream);
+                $data = $decoded !== false ? $decoded : $stream;
+                if (preg_match_all('/\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\)\s*Tj/s', $data, $tj)) {
+                    $chunks[] = implode(' ', $tj[1]);
+                }
+                if (preg_match_all('/\[(.*?)\]\s*TJ/s', $data, $tjArr)) {
+                    foreach ($tjArr[1] as $arrContent) {
+                        if (preg_match_all('/\(([^()\\\\]*(?:\\\\.[^()\\\\]*)*)\)/s', $arrContent, $parts)) {
+                            $chunks[] = implode('', $parts[1]);
+                        }
+                    }
+                }
+            }
+        }
+        $text = implode("\n", $chunks);
+        $text = preg_replace('/[^\P{C}\n\t]+/u', ' ', $text) ?? '';
+        return trim(preg_replace('/[ \t]{2,}/', ' ', $text) ?? '');
     }
 
     /**
