@@ -648,9 +648,9 @@ a:hover .sb-ico { background: rgba(255, 255, 255, 0.12); transform: scale(1.05);
     {{-- Mobile Bottom Navigation Bar + PWA Push Helper --}}
     @include('partials.mobile-pwa-bar')
 
-    {{-- Chat internal (tombol mengambang). Komponen sendiri yang memutuskan
-         tampil atau tidak — auditor & konsultan pajak tidak melihat apa pun. --}}
+    {{-- Chat internal & MORA AI Copilot (tombol mengambang). --}}
     @livewire('admin.internal-chat')
+    @livewire('admin.mora-ai-copilot')
 
     {{-- Global Document Viewer Modal --}}
     <div x-data="{ show: false, url: '', title: '' }"

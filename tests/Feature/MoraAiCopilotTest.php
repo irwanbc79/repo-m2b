@@ -1,0 +1,108 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Livewire\Admin\MoraAiCopilot;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class MoraAiCopilotTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_staff_can_chat_with_mora_ai_and_history_is_persisted(): void
+    {
+        config([
+            'services.apicoid.api_key'  => 'test_apicoid_key',
+            'services.apicoid.base_url' => 'https://use.api.co.id',
+        ]);
+
+        Http::fake([
+            'https://use.api.co.id/ai/v1/chat/completions' => Http::response([
+                'model'   => 'netra-deepseek-v4.1-flash',
+                'choices' => [
+                    [
+                        'message' => [
+                            'role'    => 'assistant',
+                            'content' => 'Baik, berikut checklist dokumen impor untuk Belawan...',
+                        ],
+                    ],
+                ],
+                'usage' => ['prompt_tokens' => 300, 'completion_tokens' => 120],
+            ], 200),
+        ]);
+
+        $staff = User::factory()->create(['role' => 'staff_sales', 'name' => 'Nadila']);
+        $this->actingAs($staff);
+
+        Livewire::test(MoraAiCopilot::class)
+            ->call('toggleOpen')
+            ->call('setMode', 'operational')
+            ->set('prompt', 'Buatkan checklist dokumen impor FCL Belawan')
+            ->call('send')
+            ->assertSee('checklist dokumen impor untuk Belawan');
+
+        $this->assertDatabaseHas('mora_ai_conversations', [
+            'user_id' => $staff->id,
+            'mode'    => 'operational',
+        ]);
+        $this->assertDatabaseHas('mora_ai_messages', [
+            'role' => 'assistant',
+        ]);
+
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'use.api.co.id/ai/v1/chat/completions')
+            && $req->hasHeader('Authorization', 'Bearer test_apicoid_key')
+            && str_contains($req['messages'][0]['content'], 'M2B AI Expert System')
+            && str_contains($req['messages'][0]['content'], 'Operational'));
+    }
+
+    public function test_insufficient_balance_shows_friendly_message(): void
+    {
+        config(['services.apicoid.api_key' => 'test_apicoid_key']);
+
+        Http::fake([
+            'https://use.api.co.id/ai/v1/chat/completions' => Http::response([
+                'error' => [
+                    'code'    => 'insufficient_quota',
+                    'message' => 'Your AI balance is insufficient.',
+                ],
+            ], 402),
+        ]);
+
+        $staff = User::factory()->create(['role' => 'staff_sales', 'name' => 'Nurul']);
+        $this->actingAs($staff);
+
+        Livewire::test(MoraAiCopilot::class)
+            ->call('toggleOpen')
+            ->set('prompt', 'Tes saldo')
+            ->call('send')
+            ->assertSee('Saldo AI Api.co.id masih Rp 0');
+    }
+
+    public function test_director_can_update_skill_prompt_and_auditor_is_blocked(): void
+    {
+        $director = User::factory()->create(['role' => 'director', 'name' => 'Mayang']);
+        $this->actingAs($director);
+
+        Livewire::test(MoraAiCopilot::class)
+            ->call('openSkillEditor')
+            ->set('editDefaultModel', 'deepseek-v4-pro')
+            ->set('editDailyLimit', 80)
+            ->set('editSystemPrompt', str_repeat('M2B Custom Skill Prompt Updated. ', 4))
+            ->call('saveSkillSettings')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseHas('mora_ai_settings', [
+            'default_model'        => 'deepseek-v4-pro',
+            'daily_limit_per_user' => 80,
+        ]);
+
+        $auditor = User::factory()->create(['role' => 'auditor', 'name' => 'Auditor']);
+        $this->actingAs($auditor);
+        Livewire::test(MoraAiCopilot::class)
+            ->assertDontSee('MORA AI — Expert System M2B');
+    }
+}

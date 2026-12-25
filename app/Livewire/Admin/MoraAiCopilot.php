@@ -1,0 +1,230 @@
+<?php
+
+namespace App\Livewire\Admin;
+
+use App\Models\MoraAiConversation;
+use App\Models\MoraAiSetting;
+use App\Services\MoraAiCopilotService;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Schema;
+use Livewire\Component;
+
+class MoraAiCopilot extends Component
+{
+    public bool $isOpen = false;
+    public bool $isExpanded = true; // Default 3/4 layar agar langsung lega & nyaman seperti ChatGPT
+    public bool $showSettings = false;
+
+    public ?int $activeConversationId = null;
+    public string $mode = 'expert';
+    public string $model = 'netra-deepseek-v4.1-flash';
+    public string $prompt = '';
+    public ?string $errorMessage = null;
+
+    // Admin Skill Prompt Editor
+    public string $editSystemPrompt = '';
+    public string $editDefaultModel = 'netra-deepseek-v4.1-flash';
+    public int $editDailyLimit = 50;
+
+    public function mount(): void
+    {
+        if (!$this->canUseAi()) {
+            return;
+        }
+        $setting = MoraAiSetting::current();
+        $this->model = $setting->default_model ?: 'netra-deepseek-v4.1-flash';
+    }
+
+    public function canUseAi(): bool
+    {
+        $u = Auth::user();
+        return $u && $u->isAdmin() && !$u->hasRole(['auditor', 'konsultan_pajak']);
+    }
+
+    public function canEditSkill(): bool
+    {
+        $u = Auth::user();
+        return $u && $u->hasRole(['admin', 'super_admin', 'director']);
+    }
+
+    public function toggleOpen(): void
+    {
+        if (!$this->canUseAi()) {
+            return;
+        }
+        $this->isOpen = !$this->isOpen;
+        $this->errorMessage = null;
+
+        if ($this->isOpen && !$this->activeConversationId && Schema::hasTable('mora_ai_conversations')) {
+            $latest = MoraAiConversation::where('user_id', Auth::id())
+                ->orderByDesc('last_message_at')
+                ->orderByDesc('id')
+                ->first();
+            if ($latest) {
+                $this->selectConversation($latest->id);
+            }
+        }
+    }
+
+    public function toggleExpand(): void
+    {
+        $this->isExpanded = !$this->isExpanded;
+    }
+
+    public function newConversation(): void
+    {
+        $this->activeConversationId = null;
+        $this->errorMessage = null;
+        $this->showSettings = false;
+    }
+
+    public function selectConversation(int $id): void
+    {
+        $conv = MoraAiConversation::where('user_id', Auth::id())->find($id);
+        if (!$conv) {
+            return;
+        }
+        $this->activeConversationId = $conv->id;
+        $this->mode = $conv->mode ?: 'expert';
+        $this->model = $conv->model ?: MoraAiSetting::current()->default_model;
+        $this->showSettings = false;
+        $this->errorMessage = null;
+        $this->dispatch('mora-ai-scroll');
+    }
+
+    public function deleteConversation(int $id): void
+    {
+        MoraAiConversation::where('user_id', Auth::id())->whereKey($id)->delete();
+        if ($this->activeConversationId === $id) {
+            $this->activeConversationId = null;
+        }
+    }
+
+    public function setMode(string $mode): void
+    {
+        if (array_key_exists($mode, MoraAiCopilotService::MODES)) {
+            $this->mode = $mode;
+        }
+    }
+
+    public function useQuickPrompt(string $text, string $mode = 'expert'): void
+    {
+        $this->mode = $mode;
+        $this->prompt = $text;
+    }
+
+    public function send(): void
+    {
+        if (!$this->canUseAi()) {
+            return;
+        }
+
+        $text = trim($this->prompt);
+        if ($text === '') {
+            return;
+        }
+
+        $this->errorMessage = null;
+        $user = Auth::user();
+
+        $conversation = $this->activeConversationId
+            ? MoraAiConversation::where('user_id', $user->id)->find($this->activeConversationId)
+            : null;
+
+        if (!$conversation) {
+            $conversation = MoraAiConversation::create([
+                'user_id'         => $user->id,
+                'title'           => 'Diskusi Baru',
+                'mode'            => $this->mode,
+                'model'           => $this->model,
+                'last_message_at' => now(),
+            ]);
+            $this->activeConversationId = $conversation->id;
+        }
+
+        $this->prompt = '';
+
+        $result = app(MoraAiCopilotService::class)->sendMessage(
+            $user,
+            $conversation,
+            $text,
+            $this->model,
+            $this->mode
+        );
+
+        if (!$result['ok']) {
+            $this->errorMessage = $result['error'] ?? 'Terjadi kesalahan saat menghubungi MORA AI.';
+        }
+
+        $this->dispatch('mora-ai-scroll');
+    }
+
+    public function openSkillEditor(): void
+    {
+        abort_unless($this->canEditSkill(), 403);
+        $s = MoraAiSetting::current();
+        $this->editSystemPrompt = (string) $s->system_prompt;
+        $this->editDefaultModel = (string) $s->default_model;
+        $this->editDailyLimit = (int) $s->daily_limit_per_user;
+        $this->showSettings = true;
+    }
+
+    public function saveSkillSettings(): void
+    {
+        abort_unless($this->canEditSkill(), 403);
+
+        $validated = $this->validate([
+            'editSystemPrompt' => 'required|string|min:50',
+            'editDefaultModel' => 'required|string|max:80',
+            'editDailyLimit'   => 'required|integer|min:5|max:500',
+        ]);
+
+        if (Schema::hasTable('mora_ai_settings')) {
+            $setting = MoraAiSetting::query()->first() ?? new MoraAiSetting();
+            $setting->system_prompt = $validated['editSystemPrompt'];
+            $setting->default_model = $validated['editDefaultModel'];
+            $setting->daily_limit_per_user = $validated['editDailyLimit'];
+            $setting->updated_by = Auth::id();
+            $setting->save();
+        }
+
+        $this->model = $validated['editDefaultModel'];
+        $this->showSettings = false;
+        session()->flash('mora_ai_notice', 'Pengaturan Skill & Model MORA AI berhasil disimpan.');
+    }
+
+    public function render()
+    {
+        $enabled = $this->canUseAi() && Schema::hasTable('mora_ai_conversations');
+        $conversations = collect();
+        $messages = collect();
+        $remainingQuota = 0;
+
+        if ($enabled && $this->isOpen) {
+            $conversations = MoraAiConversation::where('user_id', Auth::id())
+                ->orderByDesc('last_message_at')
+                ->orderByDesc('id')
+                ->take(25)
+                ->get();
+
+            if ($this->activeConversationId) {
+                $active = $conversations->firstWhere('id', $this->activeConversationId)
+                    ?? MoraAiConversation::where('user_id', Auth::id())->find($this->activeConversationId);
+                if ($active) {
+                    $messages = $active->messages()->get();
+                }
+            }
+
+            $remainingQuota = app(MoraAiCopilotService::class)->remainingDailyQuota(Auth::user());
+        }
+
+        return view('livewire.admin.mora-ai-copilot', [
+            'enabled'        => $enabled,
+            'conversations'  => $conversations,
+            'messages'       => $messages,
+            'remainingQuota' => $remainingQuota,
+            'models'         => MoraAiCopilotService::MODELS,
+            'modes'          => MoraAiCopilotService::MODES,
+        ]);
+    }
+}
