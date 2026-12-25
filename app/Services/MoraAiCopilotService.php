@@ -42,6 +42,25 @@ class MoraAiCopilotService
         return filled(config('services.apicoid.api_key'));
     }
 
+    /**
+     * Daftar mode kerja yang diizinkan sesuai role/permission staf (Least-Privilege RBAC).
+     */
+    public function allowedModesFor(User $user): array
+    {
+        $allowed = [];
+        foreach (self::MODES as $key => $meta) {
+            if ($key === 'director' && !$user->hasRole(['admin', 'super_admin', 'director'])) {
+                continue;
+            }
+            if ($key === 'audit' && !($user->hasRole(['admin', 'super_admin', 'director', 'finance', 'manager']) || $user->hasPermission('invoice.view') || $user->hasPermission('accounting.view'))) {
+                continue;
+            }
+            $allowed[$key] = $meta;
+        }
+
+        return $allowed;
+    }
+
     public function remainingDailyQuota(User $user): int
     {
         if ($user->hasRole(['admin', 'super_admin', 'director'])) {
@@ -85,7 +104,9 @@ class MoraAiCopilotService
 
         $setting = MoraAiSetting::current();
         $model = $overrideModel ?: ($conversation->model ?: $setting->default_model);
-        $mode = $overrideMode ?: ($conversation->mode ?: 'expert');
+        $allowedModes = $this->allowedModesFor($user);
+        $requestedMode = $overrideMode ?: ($conversation->mode ?: 'expert');
+        $mode = array_key_exists($requestedMode, $allowedModes) ? $requestedMode : 'expert';
 
         // Simpan pesan user terlebih dahulu
         $conversation->messages()->create([
@@ -230,9 +251,14 @@ class MoraAiCopilotService
         $blocks = [];
 
         try {
-            // 1. Ringkasan Global Portal (ringkas, selalu tersedia)
+            $canShipment = $user->hasPermission('shipment.view');
+            $canCustomer = $user->hasPermission('customer.view');
+            $canInvoice  = $user->hasPermission('invoice.view');
+            $canLeads    = $user->hasPermission('dashboard.view');
+
+            // 1. Ringkasan Global Portal (ketat sesuai permission role staf)
             $summaryParts = [];
-            if (Schema::hasTable('shipments')) {
+            if ($canShipment && Schema::hasTable('shipments')) {
                 $totalShip = Shipment::count();
                 $activeShip = Shipment::whereNotIn('status', ['completed', 'cancelled'])->count();
                 $completedShip = Shipment::where('status', 'completed')->count();
@@ -241,16 +267,16 @@ class MoraAiCopilotService
                     : 0;
                 $summaryParts[] = "Total Shipment: {$totalShip} (Aktif: {$activeShip}, Selesai: {$completedShip}" . ($reexportShip > 0 ? ", Re-ekspor: {$reexportShip}" : '') . ")";
             }
-            if (Schema::hasTable('customers')) {
+            if ($canCustomer && Schema::hasTable('customers')) {
                 $summaryParts[] = 'Total Customer: ' . Customer::count();
             }
-            if ($user->hasPermission('invoice.view') && Schema::hasTable('invoices')) {
+            if ($canInvoice && Schema::hasTable('invoices')) {
                 $unpaidInv = Invoice::whereNotIn('status', ['paid', 'cancelled']);
                 $unpaidCount = (clone $unpaidInv)->count();
                 $unpaidTotal = (float) (clone $unpaidInv)->selectRaw('SUM(CASE WHEN grand_total > COALESCE(total_paid, 0) THEN grand_total - COALESCE(total_paid, 0) ELSE 0 END) as sisa')->value('sisa');
                 $summaryParts[] = "Invoice Belum Lunas: {$unpaidCount} (Total Sisa: Rp " . number_format($unpaidTotal, 0, ',', '.') . ')';
             }
-            if (Schema::hasTable('mora_lead_notifications')) {
+            if ($canLeads && Schema::hasTable('mora_lead_notifications')) {
                 $unreadLeads = MoraLeadNotification::whereNull('read_at')->count();
                 $summaryParts[] = "MORA Leads Belum Dibaca: {$unreadLeads}";
             }
@@ -261,11 +287,11 @@ class MoraAiCopilotService
                 }
             }
             if (!empty($summaryParts)) {
-                $blocks[] = '- Ringkasan Portal: ' . implode(' | ', $summaryParts);
+                $blocks[] = '- Ringkasan Portal (sesuai hak akses Anda): ' . implode(' | ', $summaryParts);
             }
 
-            // 2. Pencarian spesifik berdasarkan nomor AWB / B/L
-            if (Schema::hasTable('shipments') && preg_match('/\b(M2B[-A-Z0-9]{3,}|[A-Z]{3,5}[0-9]{5,})\b/i', $text, $m)) {
+            // 2. Pencarian spesifik berdasarkan nomor AWB / B/L (hanya jika punya shipment.view)
+            if ($canShipment && Schema::hasTable('shipments') && preg_match('/\b(M2B[-A-Z0-9]{3,}|[A-Z]{3,5}[0-9]{5,})\b/i', $text, $m)) {
                 $ref = trim($m[1]);
                 $matchedShipments = Shipment::with('customer')
                     ->where('awb_number', 'like', '%' . $ref . '%')
@@ -291,8 +317,8 @@ class MoraAiCopilotService
                 }
             }
 
-            // 3. Pencarian Customer & seluruh shipment-nya dari nama perusahaan di pertanyaan
-            if (Schema::hasTable('customers') && Schema::hasTable('shipments')) {
+            // 3. Pencarian Customer & seluruh shipment-nya (hanya jika punya customer.view & shipment.view)
+            if ($canCustomer && $canShipment && Schema::hasTable('customers') && Schema::hasTable('shipments')) {
                 $matchedCustomers = $this->findMentionedCustomers($text);
                 foreach ($matchedCustomers as $cust) {
                     $shipQuery = Shipment::where('customer_id', $cust->id);
@@ -312,7 +338,7 @@ class MoraAiCopilotService
                         . ($byStatus ? " ({$byStatus})" : '')
                         . ($reexp > 0 ? " | Re-ekspor: {$reexp}" : '');
 
-                    if ($user->hasPermission('invoice.view') && Schema::hasTable('invoices')) {
+                    if ($canInvoice && Schema::hasTable('invoices')) {
                         $invTotal = Invoice::where('customer_id', $cust->id)->count();
                         $invUnpaid = Invoice::where('customer_id', $cust->id)->whereNotIn('status', ['paid', 'cancelled'])->count();
                         $line .= " | Invoice: {$invTotal} total ({$invUnpaid} belum lunas)";
@@ -339,9 +365,9 @@ class MoraAiCopilotService
                 }
             }
 
-            // 4. Konteks tambahan bila menanyakan invoice/piutang atau shipment aktif/delay
+            // 4. Konteks tambahan bila menanyakan invoice/piutang (ketat: hanya jika punya invoice.view) atau shipment aktif
             $lower = strtolower($text);
-            if ($user->hasPermission('invoice.view') && Schema::hasTable('invoices')
+            if ($canInvoice && Schema::hasTable('invoices')
                 && preg_match('/\b(invoice|tagihan|piutang|belum lunas|belum bayar|overdue|jatuh tempo)\b/i', $lower)) {
                 $topUnpaid = Invoice::with('customer')
                     ->whereNotIn('status', ['paid', 'cancelled'])
@@ -364,7 +390,7 @@ class MoraAiCopilotService
                 }
             }
 
-            if (Schema::hasTable('shipments')
+            if ($canShipment && Schema::hasTable('shipments')
                 && preg_match('/\b(aktif|berjalan|lewat estimasi|delay|terlambat|eta|jalur merah)\b/i', $lower)) {
                 $activeList = Shipment::with('customer')
                     ->whereNotIn('status', ['completed', 'cancelled'])

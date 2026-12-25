@@ -102,7 +102,9 @@ class MoraAiCopilot extends Component
 
     public function setMode(string $mode): void
     {
-        if (array_key_exists($mode, MoraAiCopilotService::MODES)) {
+        $user = Auth::user();
+        $allowed = $user ? app(MoraAiCopilotService::class)->allowedModesFor($user) : [];
+        if (array_key_exists($mode, $allowed)) {
             $this->mode = $mode;
         }
     }
@@ -221,13 +223,16 @@ class MoraAiCopilot extends Component
             $remainingQuota = app(MoraAiCopilotService::class)->remainingDailyQuota(Auth::user());
         }
 
+        $user = Auth::user();
+        $allowedModes = $user ? app(MoraAiCopilotService::class)->allowedModesFor($user) : MoraAiCopilotService::MODES;
+
         return view('livewire.admin.mora-ai-copilot', [
             'enabled'        => $enabled,
             'conversations'  => $conversations,
             'messages'       => $messages,
             'remainingQuota' => $remainingQuota,
             'models'         => MoraAiCopilotService::MODELS,
-            'modes'          => MoraAiCopilotService::MODES,
+            'modes'          => $allowedModes,
         ]);
     }
 }

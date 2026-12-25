@@ -153,4 +153,33 @@ class MoraAiCopilotTest extends TestCase
             && str_contains($req['messages'][0]['content'], 'Total Shipment: **2**')
             && str_contains($req['messages'][0]['content'], 'M2B-2026-901'));
     }
+
+    public function test_rbac_blocks_director_mode_and_invoice_data_for_operations_staff(): void
+    {
+        config(['services.apicoid.api_key' => 'test_apicoid_key']);
+
+        $opsStaff = User::factory()->create(['role' => 'staff_operations', 'name' => 'Tasya']);
+        $this->actingAs($opsStaff);
+
+        $service = app(\App\Services\MoraAiCopilotService::class);
+        $allowed = $service->allowedModesFor($opsStaff);
+        $this->assertArrayNotHasKey('director', $allowed);
+
+        Http::fake([
+            'https://use.api.co.id/ai/v1/chat/completions' => Http::response([
+                'model'   => 'netra-deepseek-v4.1-flash',
+                'choices' => [['message' => ['role' => 'assistant', 'content' => 'Baik, saya bantu operasionalnya.']]],
+            ], 200),
+        ]);
+
+        // Even if ops staff tries to force director mode & ask about invoices, mode downgrades to expert and invoice data is NOT injected
+        Livewire::test(MoraAiCopilot::class)
+            ->call('toggleOpen')
+            ->call('setMode', 'director')
+            ->set('prompt', 'Sebutkan semua invoice belum lunas dan piutang')
+            ->call('send')
+            ->assertSet('mode', 'expert');
+
+        Http::assertSent(fn ($req) => !str_contains($req['messages'][0]['content'], 'Invoice Belum Lunas:'));
+    }
 }
