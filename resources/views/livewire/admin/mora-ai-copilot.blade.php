@@ -7,6 +7,26 @@
             right: 1.5rem;
             z-index: 8990;
         }
+        .mora-ai-expand-btn { display: none; }
+        @media (min-width: 1024px) {
+            .mora-ai-expand-btn { display: inline-flex; }
+        }
+        /* Crisp ChatGPT-style Markdown Rendering */
+        .mora-md p { margin: 0.4rem 0; }
+        .mora-md p:first-child { margin-top: 0; }
+        .mora-md p:last-child { margin-bottom: 0; }
+        .mora-md strong { font-weight: 800; color: #0f172a; }
+        .mora-md ul, .mora-md ol { margin: 0.45rem 0; padding-left: 1.25rem; }
+        .mora-md ul { list-style-type: disc; }
+        .mora-md ol { list-style-type: decimal; }
+        .mora-md li { margin: 0.2rem 0; }
+        .mora-md h1, .mora-md h2, .mora-md h3, .mora-md h4 { font-weight: 900; color: #0f2c59; margin: 0.75rem 0 0.35rem; }
+        .mora-md h3 { font-size: 0.9rem; }
+        .mora-md code { background: #f1f5f9; padding: 0.1rem 0.35rem; border-radius: 0.3rem; font-size: 0.85em; }
+        .mora-md blockquote { border-left: 3px solid #6366f1; padding-left: 0.75rem; color: #475569; margin: 0.5rem 0; background: #f8fafc; padding-top: 0.35rem; padding-bottom: 0.35rem; border-radius: 0 0.5rem 0.5rem 0; }
+        .mora-md table { width: 100%; border-collapse: collapse; margin: 0.5rem 0; font-size: 0.85em; }
+        .mora-md th, .mora-md td { border: 1px solid #e2e8f0; padding: 0.35rem 0.5rem; text-align: left; }
+        .mora-md th { background: #f8fafc; font-weight: 800; }
         @media (max-width: 1023px) {
             .mora-ai-fab {
                 bottom: calc(8.6rem + env(safe-area-inset-bottom, 0px)) !important;
@@ -79,7 +99,7 @@
 
                     <button type="button" wire:click="toggleExpand"
                             title="{{ $isExpanded ? 'Kecilkan jendela (Mode Ringkas)' : 'Besarkan 3/4 Layar' }}"
-                            class="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold transition">
+                            class="mora-ai-expand-btn items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold transition">
                         {{ $isExpanded ? '🗕 Ringkas' : '⤢ 3/4 Layar' }}
                     </button>
 
@@ -165,19 +185,68 @@
                             </div>
                         </form>
                     @else
-                        {{-- Mode Kerja Pills --}}
-                        <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto shrink-0">
-                            @if(!$isExpanded)
-                                <button type="button" wire:click="newConversation"
-                                        class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shrink-0">＋ Baru</button>
-                            @endif
-                            @foreach($modes as $modeKey => $modeInfo)
-                                <button type="button" wire:click="setMode('{{ $modeKey }}')"
-                                        title="{{ $modeInfo['hint'] }}"
-                                        class="px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition {{ $mode === $modeKey ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100' }}">
-                                    {{ $modeInfo['icon'] }} {{ $modeInfo['label'] }}
-                                </button>
-                            @endforeach
+                        {{-- Mode Kerja Pills + Active Mode Description & Contextual Quick Chips --}}
+                        @php
+                            $activeModeInfo = $modes[$mode] ?? $modes['expert'];
+                            $modeChips = match($mode) {
+                                'operational' => [
+                                    ['📦 Cek shipment aktif & ETA terdekat', 'Tampilkan ringkasan seluruh shipment yang sedang aktif dan tandai mana yang paling dekat/lewat ETA beserta prioritas tindak lanjutnya.', true],
+                                    ['✉️ Draf WA kendala jalur merah', 'Buatkan draf balasan WhatsApp yang sopan dan profesional untuk customer terkait kendala jalur merah di pelabuhan Belawan.', false],
+                                ],
+                                'audit' => [
+                                    ['🧾 Cek daftar invoice belum lunas', 'Tampilkan daftar invoice yang belum lunas di portal M2B, urutkan yang paling mendesak jatuh tempo, dan buatkan prioritas penagihan.', true],
+                                    ['🔍 Cross-check dokumen impor', 'Bantu cross-check dokumen impor berikut (CI, PL, B/L) dan tandai potensi mismatch: ', false],
+                                ],
+                                'director' => [
+                                    ['👔 Ringkasan eksekutif M2B hari ini', 'Berikan ringkasan eksekutif kondisi operasional Portal M2B hari ini (shipment aktif, piutang belum lunas, leads WA) dan 3 rekomendasi prioritas untuk Direktur.', true],
+                                    ['📊 Evaluasi margin & risiko', 'Bantu evaluasi margin dan risiko bisnis dari skenario berikut: ', false],
+                                ],
+                                'legal' => [
+                                    ['⚖️ Analisa risiko kepabeanan & kontrak', 'Bantu analisa aspek legal, kepatuhan Bea Cukai, dan mitigasi risiko untuk kasus berikut: ', false],
+                                ],
+                                'growth' => [
+                                    ['📈 Ide follow-up leads & penjualan', 'Buatkan strategi follow-up WhatsApp yang efektif untuk prospek importir/eksportir baru agar cepat closing bersama M2B.', true],
+                                ],
+                                'innovation' => [
+                                    ['💡 Usulan SOP & otomasi portal', 'Berikan ide perbaikan SOP dan otomasi kerja operasional M2B yang paling berdampak cepat untuk tim 5 orang.', true],
+                                ],
+                                'devil' => [
+                                    ['🛡️ Uji kelemahan proposal / penawaran', 'Uji kelemahan, celah risiko biaya tersembunyi, dan skenario terburuk dari rencana/quotation berikut: ', false],
+                                ],
+                                default => [
+                                    ['📊 Ringkasan live Portal M2B', 'Berikan ringkasan cepat kondisi live Portal M2B hari ini (total shipment aktif, invoice belum lunas, dan leads WA belum dibaca).', true],
+                                    ['🔍 Cek HS Code & Lartas', 'Bantu analisa kandidat HS Code BTKI, potensi Lartas INSW, dan dokumen wajib untuk komoditas: ', false],
+                                ],
+                            };
+                        @endphp
+                        <div class="px-4 py-2 bg-slate-50 border-b border-slate-200 space-y-1.5 shrink-0">
+                            <div class="flex items-center gap-1.5 overflow-x-auto">
+                                @if(!$isExpanded)
+                                    <button type="button" wire:click="newConversation"
+                                            class="px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[11px] font-bold shrink-0">＋ Baru</button>
+                                @endif
+                                @foreach($modes as $modeKey => $modeInfo)
+                                    <button type="button" wire:click="setMode('{{ $modeKey }}')"
+                                            title="{{ $modeInfo['hint'] }}"
+                                            class="px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap transition {{ $mode === $modeKey ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100' }}">
+                                        {{ $modeInfo['icon'] }} {{ $modeInfo['label'] }}
+                                    </button>
+                                @endforeach
+                            </div>
+                            <div class="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                                <span class="text-slate-500">
+                                    <b class="text-indigo-700">{{ $activeModeInfo['icon'] }} {{ $activeModeInfo['label'] }}:</b> {{ $activeModeInfo['hint'] }}
+                                </span>
+                                <div class="flex flex-wrap items-center gap-1">
+                                    @foreach($modeChips as $chip)
+                                        <button type="button"
+                                                wire:click="useQuickPrompt(@js($chip[1]), '{{ $mode }}', {{ $chip[2] ? 'true' : 'false' }})"
+                                                class="px-2 py-0.5 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 text-[10px] font-bold transition">
+                                            {{ $chip[0] }}
+                                        </button>
+                                    @endforeach
+                                </div>
+                            </div>
                         </div>
 
                         {{-- Messages Area --}}
@@ -224,7 +293,11 @@
                                 @foreach($messages as $msg)
                                     <div class="flex {{ $msg->role === 'user' ? 'justify-end' : 'justify-start' }}">
                                         <div class="max-w-[88%] rounded-2xl px-4 py-3 text-xs sm:text-[13px] leading-relaxed shadow-xs {{ $msg->role === 'user' ? 'bg-slate-900 text-white' : 'bg-white border border-slate-200 text-slate-800' }}">
-                                            <div class="whitespace-pre-wrap break-words">{{ $msg->content }}</div>
+                                            @if($msg->role === 'assistant')
+                                                <div class="mora-md break-words">{!! \Illuminate\Support\Str::markdown($msg->content, ['html_input' => 'strip', 'allow_unsafe_links' => false]) !!}</div>
+                                            @else
+                                                <div class="whitespace-pre-wrap break-words">{{ $msg->content }}</div>
+                                            @endif
                                             @if($msg->role === 'assistant')
                                                 <div class="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between gap-3 text-[10px] text-slate-400">
                                                     <span>✨ {{ $msg->model ?: $model }} · {{ $msg->created_at?->format('H:i') }}</span>

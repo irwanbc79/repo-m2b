@@ -105,4 +105,52 @@ class MoraAiCopilotTest extends TestCase
         Livewire::test(MoraAiCopilot::class)
             ->assertDontSee('MORA AI — Expert System M2B');
     }
+
+    public function test_live_erp_context_injects_customer_shipments_count_on_question(): void
+    {
+        config(['services.apicoid.api_key' => 'test_apicoid_key']);
+
+        $cust = \App\Models\Customer::create([
+            'company_name'  => 'PT. Dira Baraka Mulia',
+            'customer_code' => 'DBM-001',
+        ]);
+        \App\Models\Shipment::create([
+            'customer_id'   => $cust->id,
+            'awb_number'    => 'M2B-2026-901',
+            'shipment_type' => 'import',
+            'service_type'  => 'sea',
+            'status'        => 'completed',
+            'origin'        => 'Shanghai',
+            'destination'   => 'Belawan',
+        ]);
+        \App\Models\Shipment::create([
+            'customer_id'   => $cust->id,
+            'awb_number'    => 'M2B-2026-902',
+            'shipment_type' => 'import',
+            'service_type'  => 'sea',
+            'status'        => 'in_progress',
+            'origin'        => 'Ningbo',
+            'destination'   => 'Belawan',
+        ]);
+
+        Http::fake([
+            'https://use.api.co.id/ai/v1/chat/completions' => Http::response([
+                'model'   => 'netra-deepseek-v4.1-flash',
+                'choices' => [['message' => ['role' => 'assistant', 'content' => 'Terdapat **2 shipment** an. PT. Dira Baraka Mulia.']]],
+            ], 200),
+        ]);
+
+        $admin = User::factory()->create(['role' => 'admin', 'name' => 'Irwan']);
+        $this->actingAs($admin);
+
+        Livewire::test(MoraAiCopilot::class)
+            ->call('toggleOpen')
+            ->set('prompt', 'ada berapa shipment an. PT. Dira Baraka Mulia?')
+            ->call('send')
+            ->assertSeeHtml('<strong>2 shipment</strong>');
+
+        Http::assertSent(fn ($req) => str_contains($req['messages'][0]['content'], 'PT. Dira Baraka Mulia')
+            && str_contains($req['messages'][0]['content'], 'Total Shipment: **2**')
+            && str_contains($req['messages'][0]['content'], 'M2B-2026-901'));
+    }
 }

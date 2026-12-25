@@ -2,10 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\Customer;
+use App\Models\Invoice;
 use App\Models\MoraAiConversation;
 use App\Models\MoraAiMessage;
 use App\Models\MoraAiSetting;
+use App\Models\MoraLeadNotification;
 use App\Models\Shipment;
+use App\Models\TaxExchangeRate;
 use App\Models\User;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -201,61 +205,244 @@ class MoraAiCopilotService
         $contextLines = [
             '',
             '---',
-            '## Konteks Sesi Portal M2B (Otomatis)',
-            '- Pengguna sudah terautentikasi sebagai staf internal PT Mora Multi Berkah: **' . $user->name . '** (Role: ' . ($user->getRoleDisplayAttribute() ?? $user->role) . '). Tidak perlu menanyakan ulang apakah pengguna adalah staf M2B.',
+            '## Konteks Sesi & Data Live Portal M2B (Akses Baca Otomatis)',
+            '- Pengguna sudah terautentikasi sebagai staf internal PT Mora Multi Berkah: **' . $user->name . '** (Role: ' . ($user->getRoleDisplayAttribute() ?? $user->role) . '). Jangan menanyakan ulang apakah pengguna staf M2B.',
             '- Tanggal & waktu server saat ini: ' . now(config('app.timezone', 'Asia/Jakarta'))->translatedFormat('l, d F Y H:i') . ' WIB.',
-            '- Mode kerja aktif saat ini: **' . $modeMeta['label'] . '** (' . $modeMeta['hint'] . ').',
+            '- Mode kerja aktif saat ini: **' . $modeMeta['label'] . '** (' . $modeMeta['hint'] . '). Terapkan gaya & fokus mode ini secara nyata dalam jawaban Anda.',
+            '- PENTING: Anda MEMILIKI akses baca langsung ke data live Portal M2B yang disertakan di bawah ini. Jika jawaban sudah ada pada "Data Live Portal M2B", jawab langsung secara akurat menggunakan angka & daftar tersebut (JANGAN katakan tidak punya akses).',
         ];
 
-        $shipmentContext = $this->extractReferencedShipmentContext($userContent);
-        if ($shipmentContext !== null) {
-            $contextLines[] = '- Data Shipment Portal M2B yang terdeteksi dari pertanyaan staf:';
-            $contextLines[] = $shipmentContext;
+        $erpContext = $this->buildLiveErpContext($user, $userContent);
+        if ($erpContext !== '') {
+            $contextLines[] = '';
+            $contextLines[] = '### Data Live Portal M2B (Real-Time Database)';
+            $contextLines[] = $erpContext;
         }
 
         return $basePrompt . "\n" . implode("\n", $contextLines);
     }
 
     /**
-     * Jika staf menyebut nomor AWB / B/L / Shipment M2B di pesan, tarik ringkasan faktualnya dari DB.
+     * Kumpulkan konteks data live ERP Portal M2B sesuai hak akses staf & kata kunci pertanyaan.
      */
-    protected function extractReferencedShipmentContext(string $text): ?string
+    protected function buildLiveErpContext(User $user, string $text): string
     {
-        if (!Schema::hasTable('shipments')) {
-            return null;
-        }
+        $blocks = [];
 
-        if (!preg_match('/\b(M2B[-A-Z0-9]{4,}|[A-Z]{3,5}[0-9]{5,})\b/i', $text, $m)) {
-            return null;
-        }
-
-        $ref = trim($m[1]);
         try {
-            $shipment = Shipment::with('customer')
-                ->where('awb_number', 'like', '%' . $ref . '%')
-                ->orWhere('bl_number', 'like', '%' . $ref . '%')
-                ->latest('id')
-                ->first();
-
-            if (!$shipment) {
-                return null;
+            // 1. Ringkasan Global Portal (ringkas, selalu tersedia)
+            $summaryParts = [];
+            if (Schema::hasTable('shipments')) {
+                $totalShip = Shipment::count();
+                $activeShip = Shipment::whereNotIn('status', ['completed', 'cancelled'])->count();
+                $completedShip = Shipment::where('status', 'completed')->count();
+                $reexportShip = Schema::hasColumn('shipments', 'customs_regime')
+                    ? Shipment::where('customs_regime', 're_export')->count()
+                    : 0;
+                $summaryParts[] = "Total Shipment: {$totalShip} (Aktif: {$activeShip}, Selesai: {$completedShip}" . ($reexportShip > 0 ? ", Re-ekspor: {$reexportShip}" : '') . ")";
+            }
+            if (Schema::hasTable('customers')) {
+                $summaryParts[] = 'Total Customer: ' . Customer::count();
+            }
+            if ($user->hasPermission('invoice.view') && Schema::hasTable('invoices')) {
+                $unpaidInv = Invoice::whereNotIn('status', ['paid', 'cancelled']);
+                $unpaidCount = (clone $unpaidInv)->count();
+                $unpaidTotal = (float) (clone $unpaidInv)->selectRaw('SUM(CASE WHEN grand_total > COALESCE(total_paid, 0) THEN grand_total - COALESCE(total_paid, 0) ELSE 0 END) as sisa')->value('sisa');
+                $summaryParts[] = "Invoice Belum Lunas: {$unpaidCount} (Total Sisa: Rp " . number_format($unpaidTotal, 0, ',', '.') . ')';
+            }
+            if (Schema::hasTable('mora_lead_notifications')) {
+                $unreadLeads = MoraLeadNotification::whereNull('read_at')->count();
+                $summaryParts[] = "MORA Leads Belum Dibaca: {$unreadLeads}";
+            }
+            if (Schema::hasTable('tax_exchange_rates')) {
+                $usd = TaxExchangeRate::where('currency_code', 'USD')->orderByDesc('valid_from')->value('rate');
+                if ($usd) {
+                    $summaryParts[] = 'Kurs Pajak USD: Rp ' . number_format((float) $usd, 2, ',', '.');
+                }
+            }
+            if (!empty($summaryParts)) {
+                $blocks[] = '- Ringkasan Portal: ' . implode(' | ', $summaryParts);
             }
 
-            return sprintf(
-                "  • Ref: %s | Customer: %s | Tipe: %s | Status: %s | Jalur: %s | POL→POD: %s → %s | ETA: %s | Komoditas: %s",
-                $shipment->awb_number ?: ($shipment->bl_number ?: ('#' . $shipment->id)),
-                $shipment->customer?->company_name ?? '-',
-                strtoupper((string) ($shipment->shipment_type ?? '-')),
-                (string) ($shipment->status ?? '-'),
-                (string) ($shipment->customs_lane ?? '-'),
-                (string) ($shipment->origin ?? '-'),
-                (string) ($shipment->destination ?? '-'),
-                $shipment->estimated_arrival ? $shipment->estimated_arrival->format('d M Y') : '-',
-                Str::limit((string) ($shipment->commodity ?? $shipment->notes ?? '-'), 120)
-            );
+            // 2. Pencarian spesifik berdasarkan nomor AWB / B/L
+            if (Schema::hasTable('shipments') && preg_match('/\b(M2B[-A-Z0-9]{3,}|[A-Z]{3,5}[0-9]{5,})\b/i', $text, $m)) {
+                $ref = trim($m[1]);
+                $matchedShipments = Shipment::with('customer')
+                    ->where('awb_number', 'like', '%' . $ref . '%')
+                    ->orWhere('bl_number', 'like', '%' . $ref . '%')
+                    ->latest('id')
+                    ->take(5)
+                    ->get();
+
+                foreach ($matchedShipments as $sh) {
+                    $blocks[] = sprintf(
+                        "- Shipment [%s]: Customer=%s | Tipe=%s | Status=%s | Jalur=%s | Rezim=%s | %s → %s | ETA=%s | Komoditas=%s",
+                        $sh->awb_number ?: ($sh->bl_number ?: ('#' . $sh->id)),
+                        $sh->customer?->company_name ?? '-',
+                        strtoupper((string) ($sh->shipment_type ?? '-')),
+                        (string) ($sh->status ?? '-'),
+                        (string) ($sh->lane_status ?? '-'),
+                        (string) ($sh->customs_regime ?? 'impor_biasa'),
+                        (string) ($sh->origin ?? '-'),
+                        (string) ($sh->destination ?? '-'),
+                        $sh->estimated_arrival ? $sh->estimated_arrival->format('d M Y') : '-',
+                        Str::limit((string) ($sh->commodity ?? $sh->notes ?? '-'), 100)
+                    );
+                }
+            }
+
+            // 3. Pencarian Customer & seluruh shipment-nya dari nama perusahaan di pertanyaan
+            if (Schema::hasTable('customers') && Schema::hasTable('shipments')) {
+                $matchedCustomers = $this->findMentionedCustomers($text);
+                foreach ($matchedCustomers as $cust) {
+                    $shipQuery = Shipment::where('customer_id', $cust->id);
+                    $total = (clone $shipQuery)->count();
+                    $byStatus = (clone $shipQuery)
+                        ->selectRaw('status, COUNT(*) as cnt')
+                        ->groupBy('status')
+                        ->pluck('cnt', 'status')
+                        ->map(fn ($c, $st) => "{$st}: {$c}")
+                        ->implode(', ');
+
+                    $reexp = Schema::hasColumn('shipments', 'customs_regime')
+                        ? (clone $shipQuery)->where('customs_regime', 're_export')->count()
+                        : 0;
+
+                    $line = "- Customer Cocok: **{$cust->company_name}** (Kode: {$cust->customer_code}) → Total Shipment: **{$total}**"
+                        . ($byStatus ? " ({$byStatus})" : '')
+                        . ($reexp > 0 ? " | Re-ekspor: {$reexp}" : '');
+
+                    if ($user->hasPermission('invoice.view') && Schema::hasTable('invoices')) {
+                        $invTotal = Invoice::where('customer_id', $cust->id)->count();
+                        $invUnpaid = Invoice::where('customer_id', $cust->id)->whereNotIn('status', ['paid', 'cancelled'])->count();
+                        $line .= " | Invoice: {$invTotal} total ({$invUnpaid} belum lunas)";
+                    }
+                    $blocks[] = $line;
+
+                    $latestShips = (clone $shipQuery)->latest('id')->take(12)->get();
+                    foreach ($latestShips as $idx => $sh) {
+                        $blocks[] = sprintf(
+                            "  %d. %s | BL: %s | %s | Status: %s | Jalur: %s | Rezim: %s | %s→%s | ETA: %s | Dibuat: %s",
+                            $idx + 1,
+                            $sh->awb_number ?: ('#' . $sh->id),
+                            $sh->bl_number ?: '-',
+                            strtoupper((string) ($sh->shipment_type ?? '-')),
+                            (string) ($sh->status ?? '-'),
+                            (string) ($sh->lane_status ?? '-'),
+                            (string) ($sh->customs_regime ?? 'reguler'),
+                            (string) ($sh->origin ?? '-'),
+                            (string) ($sh->destination ?? '-'),
+                            $sh->estimated_arrival ? $sh->estimated_arrival->format('d M Y') : '-',
+                            $sh->created_at ? $sh->created_at->format('d M Y') : '-'
+                        );
+                    }
+                }
+            }
+
+            // 4. Konteks tambahan bila menanyakan invoice/piutang atau shipment aktif/delay
+            $lower = strtolower($text);
+            if ($user->hasPermission('invoice.view') && Schema::hasTable('invoices')
+                && preg_match('/\b(invoice|tagihan|piutang|belum lunas|belum bayar|overdue|jatuh tempo)\b/i', $lower)) {
+                $topUnpaid = Invoice::with('customer')
+                    ->whereNotIn('status', ['paid', 'cancelled'])
+                    ->orderBy('due_date')
+                    ->take(10)
+                    ->get();
+                if ($topUnpaid->isNotEmpty()) {
+                    $blocks[] = '- Daftar Invoice Belum Lunas (maks 10 teratas):';
+                    foreach ($topUnpaid as $inv) {
+                        $sisa = max(0, (float) $inv->grand_total - (float) ($inv->total_paid ?? 0));
+                        $blocks[] = sprintf(
+                            "  • %s | %s | Status: %s | Jatuh Tempo: %s | Sisa: Rp %s",
+                            $inv->invoice_number,
+                            $inv->customer?->company_name ?? '-',
+                            $inv->status,
+                            $inv->due_date ? $inv->due_date->format('d M Y') : '-',
+                            number_format($sisa, 0, ',', '.')
+                        );
+                    }
+                }
+            }
+
+            if (Schema::hasTable('shipments')
+                && preg_match('/\b(aktif|berjalan|lewat estimasi|delay|terlambat|eta|jalur merah)\b/i', $lower)) {
+                $activeList = Shipment::with('customer')
+                    ->whereNotIn('status', ['completed', 'cancelled'])
+                    ->orderBy('estimated_arrival')
+                    ->take(10)
+                    ->get();
+                if ($activeList->isNotEmpty()) {
+                    $blocks[] = '- Daftar Shipment Aktif (maks 10):';
+                    foreach ($activeList as $sh) {
+                        $blocks[] = sprintf(
+                            "  • %s | %s | Status: %s | Jalur: %s | ETA: %s",
+                            $sh->awb_number ?: ('#' . $sh->id),
+                            $sh->customer?->company_name ?? '-',
+                            $sh->status,
+                            $sh->lane_status ?? '-',
+                            $sh->estimated_arrival ? $sh->estimated_arrival->format('d M Y') : '-'
+                        );
+                    }
+                }
+            }
         } catch (\Throwable $e) {
-            return null;
+            Log::warning('MoraAiCopilotService buildLiveErpContext error: ' . $e->getMessage());
         }
+
+        return implode("\n", $blocks);
+    }
+
+    /**
+     * Cari customer di database yang namanya disebut dalam pertanyaan staf (mis. "PT. Dira Baraka Mulia").
+     */
+    protected function findMentionedCustomers(string $text)
+    {
+        $clean = preg_replace('/[^a-zA-Z0-9\s]/', ' ', strtolower($text));
+        $stopWords = [
+            'ada', 'berapa', 'jumlah', 'total', 'shipment', 'pengiriman', 'kiriman', 'customer',
+            'pelanggan', 'klien', 'atas', 'nama', 'an', 'pt', 'cv', 'ud', 'tbk', 'yang', 'dari',
+            'untuk', 'dengan', 'dan', 'atau', 'di', 'ke', 'pada', 'ini', 'itu', 'tolong', 'coba',
+            'cek', 'lihat', 'tampilkan', 'buatkan', 'status', 'data', 'daftar', 'invoice', 'tagihan',
+            'bulan', 'tahun', 'hari', 'semua', 'aktif', 'selesai', 'm2b', 'portal', 'bantu', 'saya',
+            'kami', 'kita', 'nya', 'nya?', 'apa', 'bagaimana', 'kenapa', 'kapan', 'dimana', 'siapa',
+        ];
+
+        $tokens = array_values(array_filter(
+            preg_split('/\s+/', trim((string) $clean)) ?: [],
+            fn ($w) => strlen($w) >= 3 && !in_array($w, $stopWords, true)
+        ));
+
+        if (empty($tokens)) {
+            return collect();
+        }
+
+        // Skor kecocokan nama perusahaan terhadap token pertanyaan
+        $candidates = Customer::query()
+            ->where(function ($q) use ($tokens) {
+                foreach (array_slice($tokens, 0, 6) as $tok) {
+                    $q->orWhere('company_name', 'like', '%' . $tok . '%');
+                }
+            })
+            ->take(20)
+            ->get();
+
+        $scored = [];
+        foreach ($candidates as $cust) {
+            $nameLower = strtolower((string) $cust->company_name);
+            $hits = 0;
+            foreach ($tokens as $tok) {
+                if (str_contains($nameLower, $tok)) {
+                    $hits++;
+                }
+            }
+            if ($hits > 0) {
+                $scored[] = ['customer' => $cust, 'hits' => $hits];
+            }
+        }
+
+        usort($scored, fn ($a, $b) => $b['hits'] <=> $a['hits']);
+
+        return collect(array_slice(array_column($scored, 'customer'), 0, 3));
     }
 
     /**

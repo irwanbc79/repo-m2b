@@ -107,10 +107,13 @@ class MoraAiCopilot extends Component
         }
     }
 
-    public function useQuickPrompt(string $text, string $mode = 'expert'): void
+    public function useQuickPrompt(string $text, string $mode = 'expert', bool $autoSend = false): void
     {
         $this->mode = $mode;
         $this->prompt = $text;
+        if ($autoSend) {
+            $this->send();
+        }
     }
 
     public function send(): void
