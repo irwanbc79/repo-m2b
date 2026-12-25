@@ -163,6 +163,9 @@
                 </a>
                 @endif
 
+                {{-- HARI LIBUR NASIONAL --}}
+                @include('partials.holiday-header-widget')
+
                 {{-- JAM DIGITAL --}}
                 <div class="hidden sm:flex flex-col items-end mr-4" 
                      x-data="{ date: new Date() }" 

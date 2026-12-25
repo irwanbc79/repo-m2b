@@ -121,12 +121,16 @@ class HrdAttendanceCalculator
             ? array_map('intval', $setting->work_days)
             : [1, 2, 3, 4, 5];
 
+        // Kecualikan Hari Libur Nasional & Cuti Bersama agar tidak dihitung sebagai hari kerja / Alpha
+        $holidayMap = app(IndonesianHolidayService::class)->getNonWorkingMapForMonth($start);
+
         $workDates = [];
         if ($effectiveEnd->gte($start)) {
             $cursor = $start->copy();
             while ($cursor->lte($effectiveEnd)) {
-                if (in_array($cursor->dayOfWeekIso, $workDaysList, true)) {
-                    $workDates[] = $cursor->toDateString();
+                $dStr = $cursor->toDateString();
+                if (in_array($cursor->dayOfWeekIso, $workDaysList, true) && !isset($holidayMap[$dStr])) {
+                    $workDates[] = $dStr;
                 }
                 $cursor->addDay();
             }

@@ -99,4 +99,10 @@ return [
         'chat_id'   => env('TELEGRAM_CHAT_ID'),
     ],
 
+    // API Provider api.co.id (Hari Libur Nasional, dll.)
+    'apicoid' => [
+        'api_key'  => env('APICOID_API_KEY'),
+        'base_url' => env('APICOID_BASE_URL', 'https://use.api.co.id'),
+    ],
+
 ];

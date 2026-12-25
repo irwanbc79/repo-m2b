@@ -48,6 +48,9 @@
             </div>
         </div>
 
+        {{-- 1B. WIDGET HARI LIBUR NASIONAL --}}
+        @include('partials.holiday-header-widget')
+
         {{-- 2. NOTIFIKASI --}}
         @unless(auth()->user()->hasRole(['konsultan_pajak', 'auditor']))
         <livewire:admin.notification-dropdown />

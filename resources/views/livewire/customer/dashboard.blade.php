@@ -20,6 +20,29 @@
         </div>
     </div>
 
+    {{-- 📅 Info Operasional Hari Libur Nasional / Cuti Bersama (<= 7 hari ke depan) --}}
+    @php
+        $__custHolData = app(\App\Services\IndonesianHolidayService::class)->getHeaderWidgetData();
+        $__custNextHol = $__custHolData['next_holiday'] ?? null;
+    @endphp
+    @if($__custNextHol && ($__custNextHol['days_until'] ?? 99) <= 7)
+    <div class="rounded-xl border {{ ($__custNextHol['days_until'] === 0) ? 'border-rose-200 bg-rose-50/80' : 'border-blue-200 bg-blue-50/70' }} p-4 flex items-start gap-3 shadow-xs">
+        <span class="text-xl shrink-0 mt-0.5">{{ ($__custNextHol['days_until'] === 0) ? '🔴' : '📅' }}</span>
+        <div class="flex-1 min-w-0 text-xs sm:text-sm">
+            <div class="font-bold {{ ($__custNextHol['days_until'] === 0) ? 'text-rose-900' : 'text-blue-950' }}">
+                @if($__custNextHol['days_until'] === 0)
+                    Info Operasional: Hari Ini {{ $__custNextHol['name'] }} ({{ $__custNextHol['formatted_date'] }})
+                @else
+                    Info Operasional: {{ $__custNextHol['name'] }} pada {{ $__custNextHol['formatted_date'] }} (H-{{ $__custNextHol['days_until'] }})
+                @endif
+            </div>
+            <p class="text-xs {{ ($__custNextHol['days_until'] === 0) ? 'text-rose-700' : 'text-blue-800' }} mt-0.5">
+                Mohon jadwalkan pengajuan dokumen PIB/PEB, DO pelayaran, serta penarikan kontainer lebih awal untuk menghindari antrean pelabuhan &amp; biaya demurrage.
+            </p>
+        </div>
+    </div>
+    @endif
+
     @foreach(($etaUpdates ?? collect()) as $update)
     <div class="rounded-xl border border-amber-300 bg-amber-50 p-5 flex flex-col md:flex-row md:items-center gap-4 shadow-sm">
         <div class="text-2xl">🕘</div>
