@@ -233,4 +233,33 @@ class MoraAiCopilotTest extends TestCase
         $this->actingAs($otherStaff)->get("/admin/mora-ai/export/{$assistantMsg->id}/pdf")
             ->assertStatus(403);
     }
+
+    public function test_multi_turn_history_sends_latest_user_message_last(): void
+    {
+        config(['services.apicoid.api_key' => 'test_apicoid_key']);
+
+        Http::fake([
+            'https://use.api.co.id/ai/v1/chat/completions' => Http::response([
+                'model'   => 'netra-deepseek-v4.1-flash',
+                'choices' => [['message' => ['role' => 'assistant', 'content' => 'Siap, silakan klik tombol PDF di bawah.']]],
+            ], 200),
+        ]);
+
+        $admin = User::factory()->create(['role' => 'admin', 'name' => 'Irwan']);
+        $this->actingAs($admin);
+
+        Livewire::test(MoraAiCopilot::class)
+            ->call('toggleOpen')
+            ->set('prompt', 'Pertanyaan pertama tentang Dira')
+            ->call('send')
+            ->set('prompt', 'Pertanyaan kedua tentang file PDF penawaran')
+            ->call('send');
+
+        // Pastikan pada request ke-2, pesan terakhir yang dikirim ke AI adalah pertanyaan kedua (BUKAN terbalik!)
+        $recorded = Http::recorded();
+        $secondReqMessages = $recorded[1][0]['messages'];
+        $lastMessage = end($secondReqMessages);
+        $this->assertSame('user', $lastMessage['role']);
+        $this->assertSame('Pertanyaan kedua tentang file PDF penawaran', $lastMessage['content']);
+    }
 }

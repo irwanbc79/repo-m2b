@@ -144,9 +144,9 @@ class MoraAiCopilotService
         // Bangun System Prompt + Mode + Konteks Staf + Konteks Live ERP
         $systemPrompt = $this->buildSystemPrompt($setting, $user, $mode, $userContent);
 
-        // Ambil 15 pesan sebelumnya (tidak termasuk pesan terakhir yang akan dibangun khusus bila ada lampiran)
+        // Ambil 16 pesan terakhir dengan urutan kronologis ketat (reorder agar tidak bentrok dengan orderBy('id') di relasi)
         $historyModels = $conversation->messages()
-            ->latest('id')
+            ->reorder('id', 'desc')
             ->take(16)
             ->get()
             ->reverse()
@@ -256,6 +256,7 @@ class MoraAiCopilotService
             '- Tanggal & waktu server saat ini: ' . now(config('app.timezone', 'Asia/Jakarta'))->translatedFormat('l, d F Y H:i') . ' WIB.',
             '- Mode kerja aktif saat ini: **' . $modeMeta['label'] . '** (' . $modeMeta['hint'] . '). Terapkan gaya & fokus mode ini secara nyata dalam jawaban Anda.',
             '- PENTING: Anda MEMILIKI akses baca langsung ke data live Portal M2B yang disertakan di bawah ini. Jika jawaban sudah ada pada "Data Live Portal M2B", jawab langsung secara akurat menggunakan angka & daftar tersebut (JANGAN katakan tidak punya akses).',
+            '- FITUR EXPORT PORTAL: Setiap jawaban Anda di Portal M2B otomatis dilengkapi tombol 1-klik **📄 PDF (kop resmi PT. Mora Multi Berkah)**, **📝 Word (.doc)**, dan **📊 Excel (.xlsx)** tepat di bawah pesan Anda. Jadi jika staf meminta dibuatkan file PDF/Word/Excel (mis. surat penawaran, LOI, surat kuasa, tabel PDRI, checklist), langsung susun isi dokumen/tabelnya dengan rapi dalam Markdown dan beri tahu staf untuk klik tombol 📄 PDF / 📝 Word / 📊 Excel di bawah jawaban Anda.',
         ];
 
         $erpContext = $this->buildLiveErpContext($user, $userContent);
