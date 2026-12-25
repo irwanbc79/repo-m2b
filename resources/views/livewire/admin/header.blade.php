@@ -48,8 +48,8 @@
             </div>
         </div>
 
-        {{-- 1B. WIDGET HARI LIBUR NASIONAL --}}
-        @include('partials.holiday-header-widget')
+        {{-- 1B. WIDGET GABUNGAN: JADWAL SHOLAT + KALENDER HIJRIAH + HARI LIBUR --}}
+        @include('partials.holiday-header-widget', ['showPrayer' => true])
 
         {{-- 2. NOTIFIKASI --}}
         @unless(auth()->user()->hasRole(['konsultan_pajak', 'auditor']))

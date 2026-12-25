@@ -72,4 +72,19 @@ class IndonesianHolidayIntegrationTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_prayer_time_and_hijri_calendar_service_for_medan(): void
+    {
+        $service = app(\App\Services\IndonesianPrayerTimeService::class);
+        $data = $service->getWidgetData('medan', Carbon::parse('2026-12-25 14:00:00', 'Asia/Jakarta'));
+
+        $this->assertSame('medan', $data['default_city']);
+        $this->assertArrayHasKey('Subuh', $data['primary']['times']);
+        $this->assertArrayHasKey('Dzuhur', $data['primary']['times']);
+        $this->assertArrayHasKey('Ashar', $data['primary']['times']);
+        $this->assertArrayHasKey('Maghrib', $data['primary']['times']);
+        $this->assertArrayHasKey('Isya', $data['primary']['times']);
+        $this->assertSame('Ashar', $data['primary']['next']['name']);
+        $this->assertStringContainsString('1448 H', $data['hijri']['full']);
+    }
 }

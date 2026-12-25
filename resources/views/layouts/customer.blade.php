@@ -164,7 +164,7 @@
                 @endif
 
                 {{-- HARI LIBUR NASIONAL --}}
-                @include('partials.holiday-header-widget')
+                @include('partials.holiday-header-widget', ['showPrayer' => false])
 
                 {{-- JAM DIGITAL --}}
                 <div class="hidden sm:flex flex-col items-end mr-4" 
