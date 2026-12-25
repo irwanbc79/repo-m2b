@@ -106,7 +106,7 @@
                     <button type="button" wire:click="toggleExpand"
                             title="{{ $isExpanded ? 'Kecilkan jendela (Mode Ringkas)' : 'Besarkan 3/4 Layar' }}"
                             class="mora-ai-expand-btn items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-[11px] font-bold transition">
-                        {{ $isExpanded ? '🗕 Ringkas' : '⤢ 3/4 Layar' }}
+                        {{ $isExpanded ? '↙ Ringkas' : '↗ 3/4 Layar' }}
                     </button>
 
                     <button type="button" wire:click="toggleOpen" title="Tutup"

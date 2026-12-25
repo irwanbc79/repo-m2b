@@ -281,6 +281,9 @@ class MoraAiCopilotService
             $canCustomer = $user->hasPermission('customer.view');
             $canInvoice  = $user->hasPermission('invoice.view');
             $canLeads    = $user->hasPermission('dashboard.view');
+            $canProfit   = $user->hasRole(['admin', 'super_admin', 'director', 'finance', 'staff_accounting', 'manager'])
+                || $user->hasPermission('report.view_financial')
+                || $user->hasPermission('job_costing.view');
 
             // 1. Ringkasan Global Portal (ketat sesuai permission role staf)
             $summaryParts = [];
@@ -371,10 +374,31 @@ class MoraAiCopilotService
                     }
                     $blocks[] = $line;
 
-                    $latestShips = (clone $shipQuery)->latest('id')->take(12)->get();
+                    $latestShipsQuery = (clone $shipQuery)->latest('id')->take(12);
+                    if ($canProfit && Schema::hasTable('invoices') && Schema::hasTable('job_costs')) {
+                        $latestShipsQuery
+                            ->withSum('invoices as revenue', 'grand_total')
+                            ->withSum('invoices as service_revenue', 'service_total')
+                            ->withSum('jobCosts as total_cost', 'amount');
+                    }
+                    $latestShips = $latestShipsQuery->get();
                     foreach ($latestShips as $idx => $sh) {
+                        $profitInfo = '';
+                        if ($canProfit && isset($sh->revenue)) {
+                            $rev = (float) ($sh->revenue ?? 0);
+                            $cost = (float) ($sh->total_cost ?? 0);
+                            $gp = $rev - $cost;
+                            $mPct = $rev > 0 ? round(($gp / $rev) * 100, 1) . '%' : '-';
+                            $profitInfo = sprintf(
+                                ' | Rev: Rp %s | Cost: Rp %s | Profit: Rp %s (%s)',
+                                number_format($rev, 0, ',', '.'),
+                                number_format($cost, 0, ',', '.'),
+                                number_format($gp, 0, ',', '.'),
+                                $mPct
+                            );
+                        }
                         $blocks[] = sprintf(
-                            "  %d. %s | BL: %s | %s | Status: %s | Jalur: %s | Rezim: %s | %s→%s | ETA: %s | Dibuat: %s",
+                            "  %d. %s | BL: %s | %s | Status: %s | Jalur: %s | Rezim: %s | %s→%s | ETA: %s | Dibuat: %s%s",
                             $idx + 1,
                             $sh->awb_number ?: ('#' . $sh->id),
                             $sh->bl_number ?: '-',
@@ -385,7 +409,8 @@ class MoraAiCopilotService
                             (string) ($sh->origin ?? '-'),
                             (string) ($sh->destination ?? '-'),
                             $sh->estimated_arrival ? $sh->estimated_arrival->format('d M Y') : '-',
-                            $sh->created_at ? $sh->created_at->format('d M Y') : '-'
+                            $sh->created_at ? $sh->created_at->format('d M Y') : '-',
+                            $profitInfo
                         );
                     }
                 }
@@ -434,6 +459,75 @@ class MoraAiCopilotService
                             $sh->lane_status ?? '-',
                             $sh->estimated_arrival ? $sh->estimated_arrival->format('d M Y') : '-'
                         );
+                    }
+                }
+            }
+
+            // 5. Laporan Laba / Profit per Shipment (KHUSUS role eksekutif / finance yang berhak atas ProfitReport)
+            if ($canProfit && Schema::hasTable('shipments') && Schema::hasTable('invoices') && Schema::hasTable('job_costs')
+                && preg_match('/\b(profit|laba|untung|margin|rugi|loss|omzet|revenue|pendapatan|cost|biaya|terbesar|tertinggi|terendah|ranking|top|kinerja|eksekutif)\b/i', $lower)) {
+                $profitItems = Shipment::query()
+                    ->with('customer')
+                    ->withSum('invoices as revenue', 'grand_total')
+                    ->withSum('invoices as service_revenue', 'service_total')
+                    ->withSum('jobCosts as total_cost', 'amount')
+                    ->whereNull('cancelled_at')
+                    ->where('status', '!=', 'cancelled')
+                    ->get()
+                    ->map(function ($s) {
+                        $rev = (float) ($s->revenue ?? 0);
+                        $cost = (float) ($s->total_cost ?? 0);
+                        $s->gross_profit = $rev - $cost;
+                        $s->margin_pct = $rev > 0 ? ($s->gross_profit / $rev * 100) : null;
+                        return $s;
+                    })
+                    ->filter(fn ($s) => (float) ($s->revenue ?? 0) > 0 || (float) ($s->total_cost ?? 0) > 0);
+
+                if ($profitItems->isNotEmpty()) {
+                    $totRev = $profitItems->sum(fn ($s) => (float) ($s->revenue ?? 0));
+                    $totCost = $profitItems->sum(fn ($s) => (float) ($s->total_cost ?? 0));
+                    $totProfit = $totRev - $totCost;
+                    $avgMargin = $totRev > 0 ? round(($totProfit / $totRev) * 100, 1) : 0;
+                    $lossCount = $profitItems->filter(fn ($s) => $s->gross_profit < 0)->count();
+
+                    $blocks[] = sprintf(
+                        '- Ringkasan Profitabilitas Portal (Laba per Shipment, %d shipment bertransaksi): Total Revenue Rp %s | Total Job Cost Rp %s | Total Laba Kotor Rp %s (Margin Rata-rata: %s%%) | Shipment Rugi: %d',
+                        $profitItems->count(),
+                        number_format($totRev, 0, ',', '.'),
+                        number_format($totCost, 0, ',', '.'),
+                        number_format($totProfit, 0, ',', '.'),
+                        $avgMargin,
+                        $lossCount
+                    );
+
+                    $blocks[] = '- Top 10 Shipment dengan Profit (Laba Kotor) Terbesar:';
+                    foreach ($profitItems->sortByDesc('gross_profit')->take(10)->values() as $idx => $s) {
+                        $blocks[] = sprintf(
+                            '  %d. %s | %s | Revenue: Rp %s (Jasa: Rp %s) | Cost: Rp %s | Profit: Rp %s (Margin: %s)',
+                            $idx + 1,
+                            $s->awb_number ?: ('#' . $s->id),
+                            $s->customer?->company_name ?? '-',
+                            number_format((float) $s->revenue, 0, ',', '.'),
+                            number_format((float) ($s->service_revenue ?? 0), 0, ',', '.'),
+                            number_format((float) $s->total_cost, 0, ',', '.'),
+                            number_format((float) $s->gross_profit, 0, ',', '.'),
+                            $s->margin_pct !== null ? round($s->margin_pct, 1) . '%' : '-'
+                        );
+                    }
+
+                    $losses = $profitItems->filter(fn ($s) => $s->gross_profit < 0)->sortBy('gross_profit')->take(5);
+                    if ($losses->isNotEmpty()) {
+                        $blocks[] = '- Shipment dengan Laba Negatif (Rugi, maks 5):';
+                        foreach ($losses as $s) {
+                            $blocks[] = sprintf(
+                                '  • %s | %s | Revenue: Rp %s | Cost: Rp %s | Rugi: Rp %s',
+                                $s->awb_number ?: ('#' . $s->id),
+                                $s->customer?->company_name ?? '-',
+                                number_format((float) $s->revenue, 0, ',', '.'),
+                                number_format((float) $s->total_cost, 0, ',', '.'),
+                                number_format((float) $s->gross_profit, 0, ',', '.')
+                            );
+                        }
                     }
                 }
             }
