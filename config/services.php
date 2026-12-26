@@ -111,4 +111,10 @@ return [
         'secret'   => env('CEISA_BRIDGE_SECRET'),
     ],
 
+    // Live Container & Vessel Tracking API (Panvaya)
+    'panvaya' => [
+        'api_key'  => env('PANVAYA_API_KEY'),
+        'base_url' => env('PANVAYA_BASE_URL', 'https://api.panvaya.com'),
+    ],
+
 ];

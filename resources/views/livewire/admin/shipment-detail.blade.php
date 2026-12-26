@@ -572,6 +572,189 @@
         </div>
         @endif
 
+        {{-- 🚢 LIVE VESSEL & CONTAINER TRACKING (PANVAYA) — Khusus Shipment Laut Impor/Ekspor --}}
+        @if(in_array(strtolower($shipment->service_type ?? ''), ['import', 'export'], true))
+        @php
+            $tPayload = is_array($shipment->tracking_payload) ? $shipment->tracking_payload : [];
+            $tEvents = (array) ($tPayload['events'] ?? []);
+            $tVessels = (array) ($tPayload['vessels'] ?? []);
+            $tMapPoints = (array) ($tPayload['map_points'] ?? []);
+            $tDischarged = $shipment->tracking_discharged_at;
+            $tFreeTimeDays = 7;
+            $tDemurrageDay = $tDischarged ? max(1, (int) $tDischarged->copy()->startOfDay()->diffInDays(now()->startOfDay()) + 1) : null;
+        @endphp
+        <div class="px-6 py-4 bg-white border-b border-slate-200 space-y-4">
+            {{-- Header & Kontrol Lacak Live --}}
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="text-xs font-black text-[#0F2C59] flex items-center gap-1.5">
+                        🚢 Live Vessel &amp; Container Tracking
+                    </span>
+                    @if($shipment->tracking_container_no)
+                        <span class="text-[11px] font-mono font-black px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-900">
+                            {{ $shipment->tracking_container_no }}
+                        </span>
+                    @endif
+                    @if($shipment->tracking_equipment)
+                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                            {{ $shipment->tracking_equipment }}
+                        </span>
+                    @endif
+                    @if($shipment->tracking_status)
+                        <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full {{ $tDischarged ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-800 border border-blue-200' }}">
+                            {{ $shipment->tracking_status }}
+                        </span>
+                    @endif
+                    @if($tDemurrageDay !== null)
+                        <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border {{ $tDemurrageDay > $tFreeTimeDays ? 'bg-rose-100 text-rose-800 border-rose-300' : ($tDemurrageDay >= 5 ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-amber-50 text-amber-700 border-amber-200') }}">
+                            ⏱️ Free Time Demurrage: Hari ke-{{ $tDemurrageDay }} / {{ $tFreeTimeDays }}
+                        </span>
+                    @endif
+                </div>
+
+                @if($this->canManage())
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <input type="text" wire:model="trackingContainerInput" placeholder="No. Kontainer (mis. TEXU0023788)"
+                           class="text-xs font-mono uppercase border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:bg-white w-48">
+                    <select wire:model="trackingScacInput"
+                            class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:bg-white">
+                        <option value="">-- Pilih Pelayaran --</option>
+                        @foreach($this->panvayaCarriers as $scacCode => $scacLabel)
+                            <option value="{{ $scacCode }}">{{ $scacLabel }}</option>
+                        @endforeach
+                    </select>
+                    <button type="button" wire:click="syncContainerTracking" wire:loading.attr="disabled"
+                            class="text-xs font-bold px-3.5 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-blue-900 text-white transition shadow-xs">
+                        <span wire:loading.remove wire:target="syncContainerTracking">🚢 Lacak Live</span>
+                        <span wire:loading wire:target="syncContainerTracking">Melacak...</span>
+                    </button>
+                </div>
+                @endif
+            </div>
+
+            @if(!empty($tEvents))
+            {{-- Konten 2 Kolom: Peta Rute + Info Kapal (Kiri) | Timeline Milestone (Kanan) --}}
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                {{-- Kiri: Peta Rute Interaktif + Strip Kapal --}}
+                <div class="lg:col-span-7 space-y-3">
+                    @if(count($tMapPoints) >= 2)
+                    <div wire:ignore
+                         x-data="{
+                            initMap() {
+                                const pts = @js($tMapPoints);
+                                const render = () => {
+                                    if (!window.L || !this.$refs.mapBox) return;
+                                    if (this.$refs.mapBox._leaflet_id) return;
+                                    const map = L.map(this.$refs.mapBox, { scrollWheelZoom: false, attributionControl: true });
+                                    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+                                        maxZoom: 16,
+                                        attribution: '&copy; OpenStreetMap &copy; CARTO'
+                                    }).addTo(map);
+                                    const latlngs = pts.map(p => [p.lat, p.lng]);
+                                    L.polyline(latlngs, { color: '#0F2C59', weight: 3, dashArray: '6, 6', opacity: 0.9 }).addTo(map);
+                                    pts.forEach(p => {
+                                        const color = p.role === 'POD' ? '#059669' : (p.role === 'POL' ? '#2563EB' : '#D97706');
+                                        L.circleMarker([p.lat, p.lng], { radius: 7, fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 1 })
+                                            .bindPopup('<b>' + p.role + '</b>: ' + p.name + (p.locode ? ' (' + p.locode + ')' : ''))
+                                            .addTo(map);
+                                    });
+                                    map.fitBounds(latlngs, { padding: [30, 30] });
+                                };
+                                if (!document.getElementById('leaflet-css-cdn')) {
+                                    const link = document.createElement('link');
+                                    link.id = 'leaflet-css-cdn';
+                                    link.rel = 'stylesheet';
+                                    link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                                    document.head.appendChild(link);
+                                }
+                                if (window.L) { render(); }
+                                else if (!document.getElementById('leaflet-js-cdn')) {
+                                    const s = document.createElement('script');
+                                    s.id = 'leaflet-js-cdn';
+                                    s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                                    s.onload = render;
+                                    document.head.appendChild(s);
+                                } else {
+                                    setTimeout(render, 600);
+                                }
+                            }
+                         }"
+                         x-init="initMap()"
+                         class="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
+                        <div x-ref="mapBox" class="w-full h-56 z-0"></div>
+                    </div>
+                    @endif
+
+                    {{-- Strip Info Kapal & Pelabuhan --}}
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                        @foreach($tVessels as $idx => $v)
+                        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <span class="text-[10px] font-bold uppercase text-slate-400 block">
+                                    {{ $idx === 0 && count($tVessels) > 1 ? 'Mother Vessel' : (count($tVessels) > 1 ? 'Feeder Vessel' : 'Vessel') }}
+                                </span>
+                                <span class="font-black text-slate-900 truncate block">🚢 {{ $v['name'] }}</span>
+                                <span class="text-[11px] font-mono text-slate-500">
+                                    Voy: {{ $v['voyage'] ?: '-' }} @if(!empty($v['imo'])) · IMO {{ $v['imo'] }} @endif
+                                </span>
+                            </div>
+                            @if(!empty($v['flag']))
+                                <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-600 shrink-0">{{ $v['flag'] }}</span>
+                            @endif
+                        </div>
+                        @endforeach
+                    </div>
+
+                    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-1">
+                        <span>
+                            Pelayaran: <b class="text-slate-800">{{ $shipment->tracking_carrier_name ?: $shipment->tracking_carrier_scac }}</b>
+                            @if($shipment->tracking_eta_at)
+                                · {{ !empty($tPayload['pod_is_actual']) ? 'Tiba Aktual' : 'ETA POD' }}:
+                                <b class="text-emerald-700">{{ $shipment->tracking_eta_at->format('d M Y H:i') }}</b>
+                            @endif
+                        </span>
+                        <span>Sync: {{ $shipment->tracking_last_synced_at?->timezone('Asia/Jakarta')->format('d M Y H:i') ?? '-' }} WIB</span>
+                    </div>
+                </div>
+
+                {{-- Kanan: Timeline Milestone Kronologis --}}
+                <div class="lg:col-span-5 border border-slate-200 rounded-xl bg-slate-50/60 p-3.5 max-h-80 overflow-y-auto">
+                    <h4 class="text-[11px] font-extrabold uppercase tracking-wider text-slate-700 mb-3">
+                        📍 Riwayat Milestone ({{ count($tEvents) }} Event)
+                    </h4>
+                    <ol class="relative border-l-2 border-slate-200 ml-2 space-y-3">
+                        @foreach($tEvents as $i => $ev)
+                        @php
+                            $dotCls = $i === 0 ? 'bg-emerald-500 ring-4 ring-emerald-100' : (!empty($ev['actual']) ? 'bg-blue-600' : 'bg-slate-300');
+                        @endphp
+                        <li class="ml-4">
+                            <span class="absolute -left-[7px] w-3 h-3 rounded-full {{ $dotCls }}"></span>
+                            <div class="text-xs font-bold text-slate-900 leading-snug">
+                                {{ $ev['name'] }}
+                                @if(empty($ev['actual']))
+                                    <span class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 ml-1">Est</span>
+                                @endif
+                            </div>
+                            <div class="text-[11px] text-slate-600 mt-0.5">
+                                {{ $ev['location_name'] }}@if(!empty($ev['locode'])) <span class="font-mono text-[10px] text-slate-400">({{ $ev['locode'] }})</span>@endif
+                                @if(!empty($ev['vessel_name']))
+                                    · <span class="font-semibold text-blue-800">{{ $ev['vessel_name'] }}@if(!empty($ev['voyage'])) / {{ $ev['voyage'] }}@endif</span>
+                                @endif
+                            </div>
+                            <div class="text-[10px] font-mono text-slate-400 mt-0.5">{{ $ev['time_label'] }}</div>
+                        </li>
+                        @endforeach
+                    </ol>
+                </div>
+            </div>
+            @else
+                <p class="text-[11px] text-slate-500">
+                    Masukkan <b>Nomor Kontainer</b> dan pilih <b>Pelayaran</b> lalu klik <b>🚢 Lacak Live</b> untuk menarik posisi kapal, peta rute, ETA aktual, dan countdown free time demurrage (hemat kuota: hanya menarik saat diklik).
+                </p>
+            @endif
+        </div>
+        @endif
+
         {{-- INFO GRID & EDIT BUTTON --}}
         @if($shipment->hasSpecialCustomsRegime() || $this->linkedShipments->isNotEmpty())
         <div class="px-6 py-4 bg-indigo-50/60 border-b border-indigo-100">

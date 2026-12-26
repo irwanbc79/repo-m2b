@@ -132,6 +132,10 @@ class ShipmentDetail extends Component
     public bool $showCeisaPicker = false;
     public bool $showCeisaDetailModal = false;
 
+    // ===== Panvaya Live Container & Vessel Tracking =====
+    public string $trackingContainerInput = '';
+    public string $trackingScacInput = '';
+
     public function mount($id)
     {
         abort_unless($this->canAccess(), 403, 'Anda tidak memiliki akses ke detail pengiriman.');
@@ -147,6 +151,8 @@ class ShipmentDetail extends Component
         ])->findOrFail($id);
 
         $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+        $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
+        $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
 
         // Bangun checklist dokumen sekali (aditif; aman bila tabel belum ada).
         try {
@@ -225,6 +231,8 @@ class ShipmentDetail extends Component
         if ($result['ok']) {
             $this->shipment->refresh();
             $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+        $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
+        $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
             session()->flash('message', '✅ ' . $result['message']);
             if (!empty($result['warning'])) {
                 session()->flash('warning', $result['warning']);
@@ -232,6 +240,30 @@ class ShipmentDetail extends Component
         } else {
             session()->flash('warning', '⛔ ' . $result['message']);
         }
+    }
+
+    public function syncContainerTracking(): void
+    {
+        abort_unless($this->canManage(), 403);
+        $res = app(\App\Services\PanvayaTrackingService::class)->trackOceanContainer(
+            $this->shipment,
+            $this->trackingContainerInput,
+            $this->trackingScacInput
+        );
+
+        if ($res['ok']) {
+            $this->shipment->refresh();
+            $this->trackingContainerInput = (string) ($this->shipment->tracking_container_no ?? $this->trackingContainerInput);
+            $this->trackingScacInput = (string) ($this->shipment->tracking_carrier_scac ?? $this->trackingScacInput);
+            session()->flash('message', '🚢 ' . $res['message']);
+        } else {
+            session()->flash('warning', '⚠️ ' . $res['message']);
+        }
+    }
+
+    public function getPanvayaCarriersProperty(): array
+    {
+        return \App\Services\PanvayaTrackingService::carrierOptions();
     }
 
     // ===== Checklist Dokumen =====
