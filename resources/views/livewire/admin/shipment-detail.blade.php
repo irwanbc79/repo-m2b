@@ -139,13 +139,45 @@
                 @endif
             </div>
             <div class="text-right flex flex-col items-end gap-2">
-                <span class="px-3 py-1 rounded text-xs font-bold uppercase tracking-wider border border-white/20 bg-white/10">
-                    {{ strtoupper($currentStepLabel) }}
-                </span>
-                @if($hasLaneStatus)
-                    <span class="px-3 py-1 rounded text-xs font-bold uppercase tracking-wider flex items-center gap-1 shadow-sm {{ $isRedLane ? 'bg-red-600 text-white' : 'bg-green-500 text-white' }}">
-                        {{ $isRedLane ? '🔴 JALUR MERAH' : '🟢 JALUR HIJAU' }}
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    <span class="px-3 py-1 rounded text-xs font-bold uppercase tracking-wider border border-white/20 bg-white/10">
+                        {{ strtoupper($currentStepLabel) }}
                     </span>
+                    @if($hasLaneStatus)
+                        <span class="px-3 py-1 rounded text-xs font-bold uppercase tracking-wider flex items-center gap-1 shadow-sm {{ $isRedLane ? 'bg-red-600 text-white' : 'bg-green-500 text-white' }}">
+                            {{ $isRedLane ? '🔴 JALUR MERAH' : '🟢 JALUR HIJAU' }}
+                        </span>
+                    @endif
+                    @if($shipment->ceisa_nomor_aju)
+                        @php
+                            $ceisaStatusUp = strtoupper((string) ($shipment->ceisa_status ?? ''));
+                            $ceisaPillCls = 'bg-sky-500/20 border-sky-400/40 text-sky-200';
+                            if (str_contains($ceisaStatusUp, 'SPPB') || str_contains($ceisaStatusUp, 'NPE')) {
+                                $ceisaPillCls = 'bg-emerald-500/25 border-emerald-400/50 text-emerald-200';
+                            } elseif (str_contains($ceisaStatusUp, 'SPJM') || str_contains($ceisaStatusUp, 'REJECT') || str_contains($ceisaStatusUp, 'NPBL')) {
+                                $ceisaPillCls = 'bg-rose-500/25 border-rose-400/50 text-rose-200';
+                            } elseif (str_contains($ceisaStatusUp, 'BILLING')) {
+                                $ceisaPillCls = 'bg-amber-500/25 border-amber-400/50 text-amber-200';
+                            }
+                        @endphp
+                        <span class="px-3 py-1 rounded text-xs font-extrabold uppercase tracking-wider border {{ $ceisaPillCls }}">
+                            🛃 {{ strtoupper($shipment->ceisa_doc_type ?: 'PIB/PEB') }} · {{ $shipment->ceisa_status ?: 'TERDAFTAR' }}
+                        </span>
+                    @endif
+                </div>
+
+                @if($shipment->ceisa_nomor_aju)
+                <div class="flex flex-wrap items-center justify-end gap-2 text-[11px] font-mono text-slate-300">
+                    @if($shipment->ceisa_nomor_daftar)
+                        <span>Nopen: <b class="text-white">{{ $shipment->ceisa_nomor_daftar }}</b></span>
+                        <span class="text-slate-600">·</span>
+                    @endif
+                    <span>Aju: <b class="text-blue-200">{{ $shipment->ceisa_nomor_aju }}</b></span>
+                    <button type="button" wire:click="openCeisaDetail"
+                            class="ml-1 font-sans text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm">
+                        🔍 Detail Respon
+                    </button>
+                </div>
                 @endif
             </div>
         </div>
@@ -251,25 +283,15 @@
             </div>
         </div>
 
-        {{-- 🛃 Jembatan CEISA 4.0 H2H (Tampil untuk SEMUA Shipment Impor & Ekspor) --}}
+        {{-- 🛃 Kontrol Sync CEISA 4.0 H2H (Ringkas — ringkasan & Detail Respon ada di Header Atas) --}}
         @if(in_array(strtolower($shipment->service_type ?? ''), ['import', 'export'], true))
-        <div class="px-6 py-3.5 bg-blue-50/40 border-b border-blue-100 space-y-2.5">
+        <div class="px-6 py-3 bg-blue-50/40 border-b border-blue-100 space-y-2.5">
             <div class="flex flex-wrap items-center justify-between gap-2.5">
                 <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-xs font-black text-[#0F2C59]">🛃 Integrasi CEISA 4.0 (Live H2H)</span>
-                    @if($shipment->ceisa_status)
-                        <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                            {{ strtoupper($shipment->ceisa_doc_type ?: 'PIB/PEB') }} · {{ $shipment->ceisa_status }}
-                        </span>
-                    @endif
-                    @if($shipment->ceisa_nomor_daftar)
-                        <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-white border border-slate-200 text-slate-700">
-                            Nopen: {{ $shipment->ceisa_nomor_daftar }}
-                        </span>
-                    @endif
+                    <span class="text-xs font-black text-[#0F2C59]">🛃 Sinkronisasi CEISA 4.0 (Live H2H)</span>
                     @if($shipment->ceisa_last_synced_at)
-                        <span class="text-[10px] text-slate-500">
-                            Sync: {{ $shipment->ceisa_last_synced_at->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
+                        <span class="text-[11px] text-slate-500">
+                            Sync terakhir: {{ $shipment->ceisa_last_synced_at->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
                         </span>
                     @else
                         <span class="text-[11px] text-slate-500">Klik <b>Pilih Dokumen</b> untuk menautkan PIB/PEB dari ceisa.m2b.co.id tanpa ketik manual</span>
@@ -289,12 +311,6 @@
                         <span wire:loading.remove wire:target="syncCeisaStatus">🔄 Sync CEISA</span>
                         <span wire:loading wire:target="syncCeisaStatus">Menarik...</span>
                     </button>
-                    @if($shipment->ceisa_nomor_aju)
-                    <button type="button" wire:click="openCeisaDetail"
-                            class="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs">
-                        🔍 Detail Respon
-                    </button>
-                    @endif
                 </div>
                 @endif
             </div>
