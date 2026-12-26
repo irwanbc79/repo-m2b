@@ -97,4 +97,81 @@ class CeisaBridgeIntegrationTest extends TestCase
         $this->assertSame('041200', $ship->ceisa_nomor_daftar);
         $this->assertSame('SPJM - Jalur Merah', $ship->ceisa_status);
     }
+
+    public function test_anti_duplicate_and_doc_type_guardrail_block_mismatched_aju(): void
+    {
+        $cust = Customer::create(['company_name' => 'PT Jaya Elektrikal', 'customer_code' => 'TST-03']);
+        Shipment::create([
+            'customer_id'     => $cust->id,
+            'awb_number'      => 'IMP-261218-226',
+            'shipment_type'   => 'sea',
+            'service_type'    => 'import',
+            'status'          => 'in_progress',
+            'origin'          => 'China',
+            'destination'     => 'Belawan',
+            'ceisa_nomor_aju' => '000020MOT83720261218000053',
+        ]);
+
+        $other = Shipment::create([
+            'customer_id'   => $cust->id,
+            'awb_number'    => 'IMP-261104-148',
+            'shipment_type' => 'sea',
+            'service_type'  => 'import',
+            'status'        => 'completed',
+            'origin'        => 'China',
+            'destination'   => 'Belawan',
+        ]);
+
+        $svc = app(CeisaBridgeService::class);
+
+        // 1. Duplikat Aju ditolak
+        $dup = $svc->pullByNomorAju($other, '000020MOT83720261218000053', false);
+        $this->assertFalse($dup['ok']);
+        $this->assertStringContainsString('IMP-261218-226', $dup['message']);
+
+        // 2. BC30 (Ekspor) ditolak di Shipment Import
+        $wrongType = $svc->pullByNomorAju($other, '000030MOT83720261204000012', false);
+        $this->assertFalse($wrongType['ok']);
+        $this->assertStringContainsString('BC30', $wrongType['message']);
+    }
+
+    public function test_rank_documents_hides_used_and_prioritizes_matching_date_and_notes(): void
+    {
+        $cust = Customer::create(['company_name' => 'PT Jaya Elektrikal Pratama', 'customer_code' => 'TST-04']);
+        Shipment::create([
+            'customer_id'     => $cust->id,
+            'awb_number'      => 'IMP-USED-001',
+            'shipment_type'   => 'sea',
+            'service_type'    => 'import',
+            'status'          => 'in_progress',
+            'origin'          => 'China',
+            'destination'     => 'Belawan',
+            'ceisa_nomor_aju' => '000020MOT83720261218000053',
+        ]);
+
+        $target = Shipment::create([
+            'customer_id'       => $cust->id,
+            'awb_number'        => 'IMP-TARGET-148',
+            'shipment_type'     => 'sea',
+            'service_type'      => 'import',
+            'status'            => 'in_progress',
+            'origin'            => 'China',
+            'destination'       => 'Belawan',
+            'estimated_arrival' => '2026-11-28',
+            'notes'             => 'PIB AJU 000048',
+        ]);
+        $target->load('customer', 'documents');
+
+        $ranked = app(CeisaBridgeService::class)->rankDocumentsForShipment($target, [
+            ['nomor_aju' => '000020MOT83720261218000053', 'doc_type' => 'BC20', 'nomor_daftar' => '039119'],
+            ['nomor_aju' => '000020MOT83720260922000043', 'doc_type' => 'BC20', 'nomor_daftar' => '001986'],
+            ['nomor_aju' => '000020MOT83720261114000048', 'doc_type' => 'BC20', 'nomor_daftar' => '035181'],
+        ]);
+
+        $this->assertSame(1, $ranked['hidden_used_count']);
+        $this->assertCount(2, $ranked['docs']);
+        $this->assertSame('000020MOT83720261114000048', $ranked['docs'][0]['nomor_aju']);
+        $this->assertSame('14 Nov 2026', $ranked['docs'][0]['aju_date_label']);
+        $this->assertGreaterThan($ranked['docs'][1]['match_score'], $ranked['docs'][0]['match_score']);
+    }
 }

@@ -128,6 +128,7 @@ class ShipmentDetail extends Component
     // ===== CEISA 4.0 H2H Bridge =====
     public string $ceisaNomorAjuInput = '';
     public array $ceisaRecentDocs = [];
+    public int $ceisaHiddenUsedCount = 0;
     public bool $showCeisaPicker = false;
     public bool $showCeisaDetailModal = false;
 
@@ -163,7 +164,12 @@ class ShipmentDetail extends Component
         $svc = strtolower((string) ($this->shipment->service_type ?? ''));
         $docType = $svc === 'export' ? 'BC30' : ($svc === 'import' ? 'BC20' : null);
 
-        $this->ceisaRecentDocs = app(\App\Services\CeisaBridgeService::class)->fetchRecentDocuments('', $docType);
+        $bridge = app(\App\Services\CeisaBridgeService::class);
+        $rawDocs = $bridge->fetchRecentDocuments('', $docType);
+        $ranked = $bridge->rankDocumentsForShipment($this->shipment, $rawDocs);
+
+        $this->ceisaRecentDocs = $ranked['docs'];
+        $this->ceisaHiddenUsedCount = $ranked['hidden_used_count'];
         $this->showCeisaPicker = true;
     }
 
@@ -179,6 +185,34 @@ class ShipmentDetail extends Component
         $this->syncCeisaStatus();
     }
 
+    public function unlinkCeisaNomorAju(): void
+    {
+        abort_unless($this->canManage(), 403);
+        $oldAju = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+        if ($oldAju === '') {
+            return;
+        }
+
+        $this->shipment->update([
+            'ceisa_nomor_aju'      => null,
+            'ceisa_doc_type'       => null,
+            'ceisa_nomor_daftar'   => null,
+            'ceisa_status'         => null,
+            'ceisa_last_synced_at' => null,
+            'ceisa_payload'        => null,
+        ]);
+        $this->shipment->refresh();
+        $this->ceisaNomorAjuInput = '';
+        $this->showCeisaDetailModal = false;
+
+        try {
+            ActivityLog::record('Shipment', 'CEISA_UNLINK', $this->shipment->awb_number ?: ('#' . $this->shipment->id), "Lepas tautan Nomor Aju {$oldAju}");
+        } catch (\Throwable) {
+        }
+
+        session()->flash('message', "Tautan Nomor Aju {$oldAju} dilepas. Nomor Aju kini tersedia kembali untuk shipment lain.");
+    }
+
     public function syncCeisaStatus(): void
     {
         abort_unless($this->canManage(), 403);
@@ -192,8 +226,11 @@ class ShipmentDetail extends Component
             $this->shipment->refresh();
             $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
             session()->flash('message', '✅ ' . $result['message']);
+            if (!empty($result['warning'])) {
+                session()->flash('warning', $result['warning']);
+            }
         } else {
-            session()->flash('error', '⚠️ ' . $result['message']);
+            session()->flash('warning', '⛔ ' . $result['message']);
         }
     }
 

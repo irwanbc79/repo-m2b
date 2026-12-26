@@ -75,15 +75,204 @@ class CeisaBridgeService
     }
 
     /**
+     * Ekstrak tanggal (YYYYMMDD) dari 26 digit Nomor Aju CEISA 4.0 (digit ke-13..20).
+     */
+    public static function parseAjuDate(string $nomorAju): ?\Carbon\Carbon
+    {
+        $clean = preg_replace('/[^A-Za-z0-9]/', '', strtoupper(trim($nomorAju)));
+        if (strlen($clean) >= 20) {
+            $ymd = substr($clean, 12, 8);
+            if (preg_match('/^20\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$/', $ymd)) {
+                try {
+                    return \Carbon\Carbon::createFromFormat('Ymd', $ymd)->startOfDay();
+                } catch (\Throwable) {
+                    return null;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Validasi Nomor Aju terhadap shipment: anti-duplikat, kesesuaian BC20/BC30, dan cek selisih tanggal.
+     *
+     * @return array{ok: bool, message?: string, warning?: string|null}
+     */
+    public function validateAjuForShipment(Shipment $shipment, string $cleanAju): array
+    {
+        // 1. Anti-duplikat: Nomor Aju tidak boleh terpasang di shipment lain
+        $duplicate = Shipment::where('ceisa_nomor_aju', $cleanAju)
+            ->where('id', '!=', $shipment->id)
+            ->first(['id', 'awb_number']);
+
+        if ($duplicate) {
+            $ref = $duplicate->awb_number ?: ('#' . $duplicate->id);
+            return [
+                'ok'      => false,
+                'message' => "Nomor Aju {$cleanAju} sudah terhubung ke Shipment {$ref}. Lepas tautan di shipment tersebut terlebih dahulu jika ingin memindahkan.",
+            ];
+        }
+
+        // 2. Validasi kesesuaian jenis dokumen (BC20 Impor vs BC30 Ekspor)
+        $svc = strtolower((string) ($shipment->service_type ?? ''));
+        $dd = strlen($cleanAju) >= 6 ? substr($cleanAju, 4, 2) : '';
+        if ($svc === 'import' && $dd === '30') {
+            return [
+                'ok'      => false,
+                'message' => "Nomor Aju {$cleanAju} adalah dokumen BC30 (Ekspor) — tidak cocok untuk Shipment Import ini.",
+            ];
+        }
+        if ($svc === 'export' && $dd === '20') {
+            return [
+                'ok'      => false,
+                'message' => "Nomor Aju {$cleanAju} adalah dokumen BC20 (Impor) — tidak cocok untuk Shipment Export ini.",
+            ];
+        }
+
+        // 3. Soft-warning bila tanggal Aju terpaut jauh (>45 hari) dari rentang tanggal shipment
+        $warning = null;
+        $ajuDate = self::parseAjuDate($cleanAju);
+        if ($ajuDate) {
+            $refDates = array_filter([
+                $shipment->created_at?->copy()->startOfDay(),
+                $shipment->estimated_arrival?->copy()->startOfDay(),
+            ]);
+            if (!empty($refDates)) {
+                $minDiff = min(array_map(fn ($d) => abs($ajuDate->diffInDays($d)), $refDates));
+                if ($minDiff > 45) {
+                    $warning = "Perhatian: Tanggal Aju ({$ajuDate->format('d M Y')}) terpaut {$minDiff} hari dari tanggal shipment ini. Pastikan Nomor Aju sudah sesuai.";
+                }
+            }
+        }
+
+        return ['ok' => true, 'warning' => $warning];
+    }
+
+    /**
+     * Filter dokumen yang sudah terpakai di shipment lain & beri skor Smart Matching untuk shipment aktif.
+     *
+     * @return array{docs: array<int, array>, hidden_used_count: int}
+     */
+    public function rankDocumentsForShipment(Shipment $shipment, array $docs): array
+    {
+        $usedMap = Shipment::whereNotNull('ceisa_nomor_aju')
+            ->where('ceisa_nomor_aju', '!=', '')
+            ->pluck('awb_number', 'ceisa_nomor_aju')
+            ->mapWithKeys(fn ($awb, $aju) => [strtoupper(trim((string) $aju)) => $awb])
+            ->all();
+
+        $haystack = strtoupper(trim(
+            (string) ($shipment->notes ?? '') . ' ' .
+            (string) ($shipment->customs_reference_number ?? '') . ' ' .
+            $shipment->documents->map(fn ($d) => ($d->filename ?? '') . ' ' . ($d->description ?? ''))->implode(' ')
+        ));
+
+        $customerName = strtoupper(trim((string) ($shipment->customer->company_name ?? '')));
+        $customerTokens = array_values(array_filter(
+            preg_split('/[\s\.,\-]+/', preg_replace('/\b(PT|CV|UD|TBK|LTD|INC|CORP)\b/i', '', $customerName)),
+            fn ($t) => strlen($t) >= 3
+        ));
+
+        $createdDay = $shipment->created_at?->copy()->startOfDay();
+        $etaDay = $shipment->estimated_arrival?->copy()->startOfDay();
+        $refDates = array_values(array_filter([$createdDay, $etaDay]));
+
+        $hiddenUsed = 0;
+        $ranked = [];
+
+        foreach ($docs as $doc) {
+            $aju = strtoupper(trim((string) ($doc['nomor_aju'] ?? '')));
+            if ($aju === '') {
+                continue;
+            }
+
+            if (isset($usedMap[$aju])) {
+                $hiddenUsed++;
+                continue;
+            }
+
+            $score = 0;
+            $badges = [];
+            $ajuDate = self::parseAjuDate($aju);
+            $ajuDateLabel = $ajuDate ? $ajuDate->format('d M Y') : null;
+
+            $ajuTail = strlen($aju) >= 6 ? substr($aju, -6) : '';
+            $nopen = strtoupper(trim((string) ($doc['nomor_daftar'] ?? '')));
+            if (($ajuTail !== '' && str_contains($haystack, $ajuTail))
+                || ($nopen !== '' && strlen($nopen) >= 5 && str_contains($haystack, $nopen))) {
+                $score += 100;
+                $badges[] = ['label' => '🎯 Cocok Catatan/Dokumen', 'tone' => 'emerald'];
+            }
+
+            $entity = strtoupper(trim((string) ($doc['entity_name'] ?? '')));
+            if ($entity !== '' && !empty($customerTokens)) {
+                $matchedToken = false;
+                foreach ($customerTokens as $tok) {
+                    if (str_contains($entity, $tok)) {
+                        $matchedToken = true;
+                        break;
+                    }
+                }
+                if ($matchedToken) {
+                    $score += 80;
+                    $badges[] = ['label' => '✅ Customer Cocok', 'tone' => 'emerald'];
+                } else {
+                    $score -= 50;
+                    $badges[] = ['label' => '⚠️ Entitas Beda', 'tone' => 'rose'];
+                }
+            }
+
+            if ($ajuDate && !empty($refDates)) {
+                $inWindow = $createdDay && $etaDay
+                    && $ajuDate->between($createdDay->copy()->subDays(7), $etaDay->copy()->addDays(14));
+                $minDiff = min(array_map(fn ($d) => abs($ajuDate->diffInDays($d)), $refDates));
+
+                if ($inWindow || $minDiff <= 14) {
+                    $score += 60;
+                    $badges[] = ['label' => '✨ Direkomendasikan', 'tone' => 'blue'];
+                } elseif ($minDiff <= 30) {
+                    $score += 25;
+                } elseif ($minDiff > 45) {
+                    $score -= 20;
+                    $badges[] = ['label' => '⚠️ Selisih >45 hari', 'tone' => 'amber'];
+                }
+            }
+
+            $doc['aju_date_label'] = $ajuDateLabel;
+            $doc['aju_date_sort'] = $ajuDate ? $ajuDate->format('Y-m-d') : '0000-00-00';
+            $doc['match_score'] = $score;
+            $doc['match_badges'] = $badges;
+            $ranked[] = $doc;
+        }
+
+        usort($ranked, function ($a, $b) {
+            if (($b['match_score'] ?? 0) !== ($a['match_score'] ?? 0)) {
+                return ($b['match_score'] ?? 0) <=> ($a['match_score'] ?? 0);
+            }
+            return strcmp((string) ($b['aju_date_sort'] ?? ''), (string) ($a['aju_date_sort'] ?? ''));
+        });
+
+        return [
+            'docs'              => $ranked,
+            'hidden_used_count' => $hiddenUsed,
+        ];
+    }
+
+    /**
      * Tarik status terbaru dari ceisa.m2b.co.id berdasarkan Nomor Aju (26 digit) & simpan ke Shipment.
      *
-     * @return array{ok: bool, message: string, data?: array}
+     * @return array{ok: bool, message: string, warning?: string|null, data?: array}
      */
     public function pullByNomorAju(Shipment $shipment, string $nomorAju, bool $liveRefresh = true): array
     {
         $cleanAju = preg_replace('/[^A-Za-z0-9]/', '', strtoupper(trim($nomorAju)));
         if ($cleanAju === '') {
             return ['ok' => false, 'message' => 'Nomor Aju wajib diisi.'];
+        }
+
+        $validation = $this->validateAjuForShipment($shipment, $cleanAju);
+        if (!$validation['ok']) {
+            return ['ok' => false, 'message' => $validation['message'] ?? 'Nomor Aju tidak sesuai dengan shipment ini.'];
         }
 
         if (!$this->isConfigured()) {
@@ -122,6 +311,7 @@ class CeisaBridgeService
             return [
                 'ok'      => true,
                 'message' => 'Status CEISA 4.0 berhasil disinkronkan (' . ($docData['status_label'] ?? $docData['status'] ?? 'OK') . ').',
+                'warning' => $validation['warning'] ?? null,
                 'data'    => $docData,
             ];
         } catch (\Throwable $e) {

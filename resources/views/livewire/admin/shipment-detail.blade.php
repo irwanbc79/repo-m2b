@@ -177,6 +177,14 @@
                             class="ml-1 font-sans text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition shadow-sm">
                         🔍 Detail Respon
                     </button>
+                    @if($this->canManage())
+                    <button type="button" wire:click="unlinkCeisaNomorAju"
+                            wire:confirm="Lepas tautan Nomor Aju {{ $shipment->ceisa_nomor_aju }} dari shipment ini?"
+                            title="Lepas tautan Nomor Aju jika salah pilih"
+                            class="font-sans text-[11px] font-bold px-2 py-1 rounded-lg bg-white/10 hover:bg-rose-600 text-slate-300 hover:text-white border border-white/15 transition">
+                        ✖ Lepas
+                    </button>
+                    @endif
                 </div>
                 @endif
             </div>
@@ -497,20 +505,58 @@
             @endif
 
             @if($showCeisaPicker)
-            <div class="p-3 rounded-xl bg-white border border-blue-200 shadow-sm space-y-1.5">
-                <div class="flex items-center justify-between text-[11px] font-bold text-slate-700 pb-1 border-b border-slate-100">
-                    <span>📋 Pilih Dokumen PIB/PEB dari ceisa.m2b.co.id (klik 1× untuk langsung sinkron)</span>
-                    <button type="button" wire:click="$set('showCeisaPicker', false)" class="text-slate-400 hover:text-slate-700 font-black px-1">✕</button>
+            <div x-data="{ q: '' }" class="p-3 rounded-xl bg-white border border-blue-200 shadow-sm space-y-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-700 pb-1.5 border-b border-slate-100">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span>📋 Pilih Dokumen {{ strtolower($shipment->service_type ?? '') === 'export' ? 'BC30 (PEB)' : 'BC20 (PIB)' }} yang belum terpakai</span>
+                        @if($ceisaHiddenUsedCount > 0)
+                            <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+                                {{ $ceisaHiddenUsedCount }} sudah terpakai (disembunyikan)
+                            </span>
+                        @endif
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="text" x-model="q" placeholder="Filter Aju / Nopen / Tgl..."
+                               class="text-[11px] font-normal border border-slate-300 rounded-lg px-2.5 py-1 bg-slate-50 focus:bg-white w-48">
+                        <button type="button" wire:click="$set('showCeisaPicker', false)" class="text-slate-400 hover:text-slate-700 font-black px-1">✕</button>
+                    </div>
                 </div>
-                <div class="max-h-60 overflow-y-auto space-y-1">
+                <div class="max-h-64 overflow-y-auto space-y-1.5">
                 @forelse($ceisaRecentDocs as $cd)
-                    <button type="button" wire:click="pickCeisaNomorAju('{{ $cd['nomor_aju'] }}')"
-                            class="w-full text-left px-3 py-2 rounded-lg bg-slate-50 hover:bg-blue-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs transition">
-                        <div class="min-w-0">
+                    @php
+                        $searchBlob = strtolower(implode(' ', array_filter([
+                            $cd['nomor_aju'] ?? '',
+                            $cd['nomor_daftar'] ?? '',
+                            $cd['aju_date_label'] ?? '',
+                            $cd['entity_name'] ?? '',
+                            $cd['status'] ?? '',
+                        ])));
+                        $isRecommended = ($cd['match_score'] ?? 0) >= 60;
+                    @endphp
+                    <button type="button"
+                            x-show="q === '' || @js($searchBlob).includes(q.toLowerCase())"
+                            wire:click="pickCeisaNomorAju('{{ $cd['nomor_aju'] }}')"
+                            class="w-full text-left px-3 py-2 rounded-lg {{ $isRecommended ? 'bg-blue-50/70 hover:bg-blue-100/70 border-blue-300' : 'bg-slate-50 hover:bg-blue-50 border-slate-200' }} border flex flex-wrap items-center justify-between gap-2 text-xs transition">
+                        <div class="min-w-0 flex flex-wrap items-center gap-1.5">
                             <span class="font-mono font-bold text-slate-900">{{ $cd['nomor_aju'] }}</span>
-                            @if(!empty($cd['entity_name']))
-                                <span class="ml-2 font-bold text-blue-800">{{ $cd['entity_name'] }}</span>
+                            @if(!empty($cd['aju_date_label']))
+                                <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">{{ $cd['aju_date_label'] }}</span>
                             @endif
+                            @if(!empty($cd['entity_name']))
+                                <span class="font-bold text-blue-800">{{ $cd['entity_name'] }}</span>
+                            @endif
+                            @foreach((array) ($cd['match_badges'] ?? []) as $mb)
+                                @php
+                                    $mbCls = match($mb['tone'] ?? 'slate') {
+                                        'emerald' => 'bg-emerald-100 text-emerald-800 border-emerald-200',
+                                        'blue'    => 'bg-blue-100 text-blue-800 border-blue-200',
+                                        'amber'   => 'bg-amber-100 text-amber-800 border-amber-200',
+                                        'rose'    => 'bg-rose-100 text-rose-800 border-rose-200',
+                                        default   => 'bg-slate-100 text-slate-600 border-slate-200',
+                                    };
+                                @endphp
+                                <span class="text-[10px] font-extrabold px-1.5 py-0.5 rounded-full border {{ $mbCls }}">{{ $mb['label'] }}</span>
+                            @endforeach
                         </div>
                         <span class="text-[10px] text-slate-600 shrink-0">
                             <b>{{ strtoupper($cd['doc_type'] ?? 'BC') }}</b> · Nopen: {{ $cd['nomor_daftar'] ?? '-' }} · <b>{{ strtoupper($cd['status'] ?? '-') }}</b>
@@ -518,7 +564,7 @@
                         </span>
                     </button>
                 @empty
-                    <p class="text-[11px] text-slate-400 py-3 text-center">Belum ada dokumen ditemukan di ceisa.m2b.co.id.</p>
+                    <p class="text-[11px] text-slate-400 py-3 text-center">Semua dokumen {{ strtolower($shipment->service_type ?? '') === 'export' ? 'BC30' : 'BC20' }} dari ceisa.m2b.co.id sudah terhubung ke shipment lain.</p>
                 @endforelse
                 </div>
             </div>
