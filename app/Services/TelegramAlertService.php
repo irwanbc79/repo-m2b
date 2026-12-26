@@ -45,6 +45,31 @@ class TelegramAlertService
             . "📝 {$safeBody}\n\n"
             . "👉 <a href=\"{$leadUrl}\">Buka &amp; Balas di Portal M2B</a>";
 
+        return $this->sendHtml($text);
+    }
+
+    /**
+     * Kirim pesan HTML umum ke Grup Telegram internal M2B (CEISA, Booking, Quotation, TTD).
+     */
+    public function sendInternalAlert(string $title, string $body, string $relativeUrl = '/admin/dashboard'): bool
+    {
+        if (!$this->isConfigured()) {
+            return false;
+        }
+
+        $fullUrl = rtrim((string) config('app.url', 'https://portal.m2b.co.id'), '/') . '/' . ltrim($relativeUrl, '/');
+        $text = "<b>" . e($title) . "</b>\n"
+            . e($body) . "\n\n"
+            . "👉 <a href=\"{$fullUrl}\">Buka di Portal M2B</a>";
+
+        return $this->sendHtml($text);
+    }
+
+    protected function sendHtml(string $text): bool
+    {
+        $token = trim((string) config('services.telegram.bot_token'));
+        $chatId = trim((string) config('services.telegram.chat_id'));
+
         try {
             $resp = Http::timeout(8)->post("https://api.telegram.org/bot{$token}/sendMessage", [
                 'chat_id'                  => $chatId,

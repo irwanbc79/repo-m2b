@@ -402,6 +402,10 @@ class CeisaBridgeService
 
         $shipment->update($updates);
 
+        if ($hasChanged) {
+            $this->dispatchStatusChangeAlerts($shipment, $oldStatus, $newStatus, $newNopen);
+        }
+
         try {
             ActivityLog::record(
                 'Shipment',
@@ -418,6 +422,50 @@ class CeisaBridgeService
             );
         } catch (\Throwable $e) {
             // Non-blocking audit log
+        }
+    }
+
+    /**
+     * Kirim notifikasi Web Push (iPhone/Android staf) + Telegram saat status CEISA berubah.
+     */
+    protected function dispatchStatusChangeAlerts(Shipment $shipment, string $oldStatus, string $newStatus, string $nopen): void
+    {
+        $docType = strtoupper((string) ($shipment->ceisa_doc_type ?: 'BC20/30'));
+        $upper = strtoupper($newStatus);
+        $icon = '🛃';
+        if (str_contains($upper, 'SPPB') || str_contains($upper, 'NPE')) {
+            $icon = '✅';
+        } elseif (str_contains($upper, 'SPJM') || str_contains($upper, 'REJECT') || str_contains($upper, 'NPBL')) {
+            $icon = '🔴';
+        } elseif (str_contains($upper, 'BILLING')) {
+            $icon = '💳';
+        }
+
+        $awb = $shipment->awb_number ?: ('#' . $shipment->id);
+        $cust = $shipment->customer?->company_name ?? '-';
+        $transition = $oldStatus !== '' ? "{$oldStatus} → {$newStatus}" : $newStatus;
+        $nopenPart = $nopen !== '' ? " · Nopen {$nopen}" : '';
+
+        $title = "{$icon} CEISA {$docType}: {$newStatus}";
+        $body = "#{$awb} ({$cust}) · {$transition}{$nopenPart}";
+        $url = '/admin/shipments/' . $shipment->id;
+
+        try {
+            app(WebPushService::class)->sendToInternalStaff([
+                'title'       => $title,
+                'body'        => $body,
+                'url'         => $url,
+                'tag'         => 'm2b-ceisa-' . $shipment->id,
+                'badge_count' => 1,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('CeisaBridgeService WebPush alert failed: ' . $e->getMessage());
+        }
+
+        try {
+            app(TelegramAlertService::class)->sendInternalAlert($title, $body, $url);
+        } catch (\Throwable $e) {
+            Log::warning('CeisaBridgeService Telegram alert failed: ' . $e->getMessage());
         }
     }
 

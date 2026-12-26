@@ -35,6 +35,21 @@ class QuotationList extends Component
             'approval_ip'     => request()->ip(),
         ]);
 
+        try {
+            $company = $quotation->manual_company ?? ($quotation->customer?->company_name ?? Auth::user()->name);
+            $title = '✅ Quotation Disetujui!';
+            $body = "{$quotation->quotation_number} • {$company} · Rp " . number_format((float) $quotation->grand_total, 0, ',', '.');
+            app(\App\Services\WebPushService::class)->sendToInternalStaff([
+                'title'       => $title,
+                'body'        => $body,
+                'url'         => '/admin/quotations',
+                'tag'         => 'm2b-qt-approved-' . $quotation->id,
+                'badge_count' => 1,
+            ]);
+            app(\App\Services\TelegramAlertService::class)->sendInternalAlert($title, $body, '/admin/quotations');
+        } catch (\Throwable) {
+        }
+
         session()->flash('success', 'Penawaran ' . $quotation->quotation_number . ' berhasil disetujui. Silakan upload dokumen yang sudah ditandatangani.');
     }
 
@@ -104,6 +119,21 @@ class QuotationList extends Component
             'signed_document_path' => $path,
             'signed_document_at'   => now(),
         ]);
+
+        try {
+            $company = $quotation->manual_company ?? ($quotation->customer?->company_name ?? Auth::user()->name);
+            $title = '📎 Dokumen TTD Diupload!';
+            $body = "{$quotation->quotation_number} • {$company}";
+            app(\App\Services\WebPushService::class)->sendToInternalStaff([
+                'title'       => $title,
+                'body'        => $body,
+                'url'         => '/admin/quotations',
+                'tag'         => 'm2b-qt-signed-' . $quotation->id,
+                'badge_count' => 1,
+            ]);
+            app(\App\Services\TelegramAlertService::class)->sendInternalAlert($title, $body, '/admin/quotations');
+        } catch (\Throwable) {
+        }
 
         $this->cancelUpload();
         session()->flash('success', 'Dokumen berhasil diupload. Tim M2B akan segera memverifikasi.');

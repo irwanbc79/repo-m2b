@@ -112,8 +112,23 @@ class CreateShipment extends Component
 
         $shipment = Shipment::create($payload);
 
-        // Opsional: Kirim Email Notifikasi ke Admin
-        // try { Mail::to('admin@m2b.co.id')->send(new NewBookingAlert($shipment)); } catch (\Exception $e) {}
+        try {
+            $custName = $shipment->customer?->company_name ?? (Auth::user()?->name ?? 'Customer');
+            $title = '📦 Booking Baru #' . $refNumber;
+            $body = "{$custName} • {$shipment->origin} → {$shipment->destination}";
+            $url = '/admin/shipments/' . $shipment->id;
+
+            app(\App\Services\WebPushService::class)->sendToInternalStaff([
+                'title'       => $title,
+                'body'        => $body,
+                'url'         => $url,
+                'tag'         => 'm2b-booking-' . $shipment->id,
+                'badge_count' => 1,
+            ]);
+            app(\App\Services\TelegramAlertService::class)->sendInternalAlert($title, $body, $url);
+        } catch (\Throwable $e) {
+            // Non-blocking alert
+        }
 
         session()->flash('message', 'Booking berhasil dibuat! Ref No: ' . $refNumber);
         return redirect()->route('customer.shipments.index');
