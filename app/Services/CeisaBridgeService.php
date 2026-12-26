@@ -196,4 +196,55 @@ class CeisaBridgeService
             // Non-blocking audit log
         }
     }
+
+    /**
+     * Unduh PDF resmi CEISA 4.0 (respon | billing | formulir) melalui jembatan aman ceisa.m2b.co.id.
+     *
+     * @return array{ok: bool, body?: string, filename?: string, message?: string}
+     */
+    public function downloadPdf(string $nomorAju, string $kind, array $params = []): array
+    {
+        $cleanAju = preg_replace('/[^A-Za-z0-9]/', '', strtoupper(trim($nomorAju)));
+        if ($cleanAju === '' || !in_array($kind, ['respon', 'billing', 'formulir'], true)) {
+            return ['ok' => false, 'message' => 'Parameter Nomor Aju atau jenis PDF tidak valid.'];
+        }
+
+        if (!$this->isConfigured()) {
+            return ['ok' => false, 'message' => 'CEISA Bridge belum dikonfigurasi di server.'];
+        }
+
+        $baseUrl = rtrim((string) config('services.ceisa_bridge.base_url'), '/');
+        $secret = trim((string) config('services.ceisa_bridge.secret'));
+
+        try {
+            $resp = Http::timeout(25)
+                ->withHeaders([
+                    'X-M2B-Bridge-Secret' => $secret,
+                    'Accept'              => 'application/pdf, application/json',
+                ])
+                ->get("{$baseUrl}/api/bridge/documents/{$cleanAju}/pdf/{$kind}", array_filter($params));
+
+            $contentType = strtolower((string) $resp->header('Content-Type'));
+            if (!$resp->successful() || !str_contains($contentType, 'pdf')) {
+                $msg = $resp->json('message') ?: ('PDF resmi tidak tersedia (HTTP ' . $resp->status() . ').');
+                return ['ok' => false, 'message' => $msg];
+            }
+
+            $filename = match ($kind) {
+                'respon'   => "CEISA-Respon-{$cleanAju}.pdf",
+                'billing'  => "CEISA-Billing-{$cleanAju}.pdf",
+                'formulir' => "CEISA-Formulir-{$cleanAju}.pdf",
+                default    => "CEISA-{$cleanAju}.pdf",
+            };
+
+            return [
+                'ok'       => true,
+                'body'     => $resp->body(),
+                'filename' => $filename,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('CeisaBridgeService::downloadPdf failed: ' . $e->getMessage());
+            return ['ok' => false, 'message' => 'Gagal mengunduh PDF CEISA: ' . $e->getMessage()];
+        }
+    }
 }

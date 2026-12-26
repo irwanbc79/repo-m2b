@@ -322,6 +322,9 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
 
     // Detail Shipment
     Route::get('/shipments/{id}', \App\Livewire\Admin\ShipmentDetail::class)->name('shipments.show');
+    Route::get('/shipments/{shipment}/ceisa-pdf/{kind}', [\App\Http\Controllers\Admin\CeisaBridgePdfController::class, 'download'])
+        ->whereIn('kind', ['respon', 'billing', 'formulir'])
+        ->name('shipments.ceisa-pdf');
 
     // Cetak Surat Jalan
     Route::get('/shipments/{id}/print-do', function ($id) {

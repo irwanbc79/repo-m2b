@@ -305,9 +305,12 @@
                 $cPayload = is_array($shipment->ceisa_payload) ? $shipment->ceisa_payload : [];
                 $cResponses = (array) ($cPayload['responses'] ?? []);
                 $cStatuses = (array) ($cPayload['statuses'] ?? []);
+                $cKodeBilling = $cPayload['kode_billing'] ?? null;
+                $cIsH2h = (bool) ($cPayload['is_h2h_submitted'] ?? false);
+                $cHasAnyPdf = $cIsH2h || !empty($cKodeBilling) || collect($cResponses)->contains(fn ($x) => !empty($x['pdf_path']) || !empty($x['kode_billing']));
             @endphp
             <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" wire:click.self="$set('showCeisaDetailModal', false)">
-                <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[86vh] flex flex-col overflow-hidden">
+                <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-4xl max-h-[88vh] flex flex-col overflow-hidden">
                     <div class="px-5 py-4 bg-[#0F2C59] text-white flex items-center justify-between gap-3">
                         <div>
                             <h3 class="font-black text-sm">🛃 Detail Respon Resmi CEISA 4.0 (DJBC)</h3>
@@ -322,6 +325,7 @@
                             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
                                 <span class="text-[10px] font-bold uppercase text-slate-400 block">Jenis Dokumen</span>
                                 <span class="font-black text-slate-900">{{ strtoupper($shipment->ceisa_doc_type ?: 'BC20/30') }}</span>
+                                <div class="text-[10px] text-slate-500 mt-0.5">{{ $cIsH2h ? 'Mode H2H (ceisa.m2b.co.id)' : 'Portal Web DJBC' }}</div>
                             </div>
                             <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
                                 <span class="text-[10px] font-bold uppercase text-slate-400 block">Nopen / Tgl Daftar</span>
@@ -342,11 +346,22 @@
                             </div>
                         </div>
 
+                        {{-- Info jujur untuk dokumen non-H2H --}}
+                        @if(!$cHasAnyPdf)
+                        <div class="px-3.5 py-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
+                            <span>ℹ️</span>
+                            <span>
+                                Dokumen ini disubmit melalui <b>portal.beacukai.go.id</b> (bukan jalur H2H), sehingga API DJBC tidak menerbitkan file PDF respon/billing-nya.
+                                Untuk dokumen baru yang disubmit lewat <b>ceisa.m2b.co.id</b>, seluruh histori (Billing, Penerimaan Dokumen, Reject, SPJM, SPPB/NPE) beserta tombol <b>Download PDF resmi</b> akan otomatis muncul di sini.
+                            </span>
+                        </div>
+                        @endif
+
                         {{-- Tabel Dokumen Respon Bea Cukai --}}
                         <div>
-                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">📄 Daftar Respon Resmi Bea Cukai</h4>
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">📄 Daftar Respon Resmi Bea Cukai ({{ count($cResponses) }})</h4>
                             @if(!empty($cResponses))
-                            <div class="border border-slate-200 rounded-xl overflow-hidden">
+                            <div class="border border-slate-200 rounded-xl overflow-x-auto">
                                 <table class="w-full text-left border-collapse text-xs">
                                     <thead>
                                         <tr class="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-500">
@@ -354,18 +369,52 @@
                                             <th class="px-3 py-2">Kode</th>
                                             <th class="px-3 py-2">Nomor Respon</th>
                                             <th class="px-3 py-2">Keterangan / Pesan</th>
+                                            <th class="px-3 py-2 text-right">PDF Resmi</th>
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">
                                         @foreach($cResponses as $r)
+                                        @php
+                                            $ketUpper = strtoupper((string) ($r['keterangan'] ?? ''));
+                                            $badgeCls = 'bg-slate-100 text-slate-700';
+                                            if (str_contains($ketUpper, 'SPPB') || str_contains($ketUpper, 'NPE')) {
+                                                $badgeCls = 'bg-emerald-100 text-emerald-700';
+                                            } elseif (str_contains($ketUpper, 'SPJM') || str_contains($ketUpper, 'REJECT') || str_contains($ketUpper, 'TOLAK') || str_contains($ketUpper, 'NPBL')) {
+                                                $badgeCls = 'bg-rose-100 text-rose-700';
+                                            } elseif (str_contains($ketUpper, 'BILLING') || str_contains($ketUpper, 'BAYAR')) {
+                                                $badgeCls = 'bg-amber-100 text-amber-800';
+                                            } elseif (str_contains($ketUpper, 'TERIMA') || str_contains($ketUpper, 'DOKUMEN')) {
+                                                $badgeCls = 'bg-blue-100 text-blue-700';
+                                            }
+                                        @endphp
                                         <tr>
                                             <td class="px-3 py-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">{{ $r['waktu'] ?? '-' }}</td>
                                             <td class="px-3 py-2 font-mono font-bold text-slate-800">{{ $r['kode'] ?? '-' }}</td>
                                             <td class="px-3 py-2 font-mono text-slate-700">{{ $r['nomor'] ?? '-' }}</td>
                                             <td class="px-3 py-2">
-                                                <div class="font-bold text-slate-900">{{ $r['keterangan'] ?? '-' }}</div>
+                                                <span class="inline-flex px-2 py-0.5 rounded-full text-[10px] font-extrabold {{ $badgeCls }}">{{ $r['keterangan'] ?? '-' }}</span>
                                                 @if(!empty($r['pesan']))
-                                                    <div class="text-[11px] text-slate-500 mt-0.5">{{ $r['pesan'] }}</div>
+                                                    <div class="text-[11px] text-slate-600 mt-1">{{ $r['pesan'] }}</div>
+                                                @endif
+                                                @if(!empty($r['kode_billing']))
+                                                    <div class="text-[10px] font-mono text-amber-700 mt-0.5">Kode Billing: {{ $r['kode_billing'] }}</div>
+                                                @endif
+                                            </td>
+                                            <td class="px-3 py-2 text-right whitespace-nowrap">
+                                                @if(!empty($r['pdf_path']))
+                                                    <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'respon', 'path' => $r['pdf_path']]) }}"
+                                                       target="_blank"
+                                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold transition">
+                                                        📄 PDF
+                                                    </a>
+                                                @elseif(!empty($r['kode_billing']))
+                                                    <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'billing', 'kode' => $r['kode_billing']]) }}"
+                                                       target="_blank"
+                                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold transition">
+                                                        💳 Billing
+                                                    </a>
+                                                @else
+                                                    <span class="text-slate-300 text-[11px]">—</span>
                                                 @endif
                                             </td>
                                         </tr>
@@ -383,7 +432,7 @@
                         {{-- Kronologi Status Proses (jika ada dataStatus) --}}
                         @if(!empty($cStatuses))
                         <div>
-                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">⏱️ Kronologi Status Proses CEISA</h4>
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">⏱️ Kronologi Status Proses CEISA ({{ count($cStatuses) }})</h4>
                             <div class="space-y-1.5">
                                 @foreach($cStatuses as $st)
                                 <div class="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
@@ -400,7 +449,21 @@
                         <div class="text-[10px] text-slate-500">
                             Sinkron terakhir: {{ $shipment->ceisa_last_synced_at?->timezone('Asia/Jakarta')->format('d M Y H:i:s') ?? '-' }} WIB
                         </div>
-                        <div class="flex items-center gap-2">
+                        <div class="flex flex-wrap items-center gap-2">
+                            @if($cKodeBilling)
+                                <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'billing', 'kode' => $cKodeBilling]) }}"
+                                   target="_blank"
+                                   class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-bold transition">
+                                    💳 PDF Billing
+                                </a>
+                            @endif
+                            @if($cIsH2h)
+                                <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'formulir']) }}"
+                                   target="_blank"
+                                   class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition">
+                                    📑 Formulir PIB/PEB
+                                </a>
+                            @endif
                             @if(!empty($cPayload['ceisa_url']))
                                 <a href="{{ $cPayload['ceisa_url'] }}" target="_blank"
                                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold transition">
