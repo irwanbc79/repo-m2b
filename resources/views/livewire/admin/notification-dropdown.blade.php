@@ -41,6 +41,54 @@
                 </div>
             @else
                 
+                {{-- -1. UPDATE STATUS CEISA 4.0 --}}
+                @foreach($ceisaUpdates as $cu)
+                @php
+                    $cuUpper = strtoupper((string) ($cu['to_status'] ?? ''));
+                    $cuBg = 'bg-sky-100 text-sky-700';
+                    $cuHover = 'hover:bg-sky-50';
+                    $cuIcon = '🛃';
+                    if (str_contains($cuUpper, 'SPPB') || str_contains($cuUpper, 'NPE')) {
+                        $cuBg = 'bg-emerald-100 text-emerald-700';
+                        $cuHover = 'hover:bg-emerald-50';
+                        $cuIcon = '✅';
+                    } elseif (str_contains($cuUpper, 'SPJM') || str_contains($cuUpper, 'REJECT') || str_contains($cuUpper, 'NPBL')) {
+                        $cuBg = 'bg-rose-100 text-rose-700';
+                        $cuHover = 'hover:bg-rose-50';
+                        $cuIcon = '🔴';
+                    } elseif (str_contains($cuUpper, 'BILLING')) {
+                        $cuBg = 'bg-amber-100 text-amber-800';
+                        $cuHover = 'hover:bg-amber-50';
+                        $cuIcon = '💳';
+                    }
+                @endphp
+                <button type="button" wire:click="openCeisaNotification({{ $cu['shipment_id'] }})"
+                        class="w-full text-left block p-3 {{ $cuHover }} border-b border-gray-50 transition group">
+                    <div class="flex gap-3">
+                        <div class="{{ $cuBg }} p-2 rounded-full h-8 w-8 flex items-center justify-center shrink-0 text-sm">
+                            {{ $cuIcon }}
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-gray-800">
+                                CEISA {{ $cu['doc_type'] }}: {{ $cu['to_status'] }}
+                            </p>
+                            <p class="text-[10px] text-gray-600 truncate">
+                                #{{ $cu['awb_number'] }} · {{ $cu['customer'] }}
+                            </p>
+                            <p class="text-[10px] text-slate-500 mt-0.5 truncate">
+                                @if(!empty($cu['from_status']))
+                                    {{ $cu['from_status'] }} → <b>{{ $cu['to_status'] }}</b>
+                                @endif
+                                @if(!empty($cu['nopen']))
+                                    · Nopen {{ $cu['nopen'] }}
+                                @endif
+                            </p>
+                            <p class="text-[9px] text-sky-600 mt-1 font-bold">{{ $cu['changed_at'] }}</p>
+                        </div>
+                    </div>
+                </button>
+                @endforeach
+
                 {{-- 0. MORA LEAD BARU --}}
                 @foreach($moraLeads as $lead)
                 <a href="{{ route('admin.mora-leads') }}" class="block p-3 hover:bg-orange-50 border-b border-gray-50 transition group">

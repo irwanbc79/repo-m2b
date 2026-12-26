@@ -350,11 +350,45 @@ class CeisaBridgeService
         $jalurRaw = strtolower(trim((string) ($docData['jalur'] ?? '')));
         $statusRaw = trim((string) ($docData['status_label'] ?? $docData['status'] ?? ''));
 
+        $oldStatus = trim((string) ($shipment->ceisa_status ?? ''));
+        $oldNopen = trim((string) ($shipment->ceisa_nomor_daftar ?? ''));
+        $oldLane = trim((string) ($shipment->lane_status ?? ''));
+        $oldPayload = is_array($shipment->ceisa_payload) ? $shipment->ceisa_payload : [];
+
+        $newStatus = $statusRaw ?: $oldStatus;
+        $newNopen = trim((string) ($docData['nomor_daftar'] ?? $oldNopen));
+        $newLane = $oldLane;
+        if (in_array($jalurRaw, ['merah', 'red', 'jm'], true)) {
+            $newLane = 'red';
+        } elseif (in_array($jalurRaw, ['hijau', 'green', 'jh'], true)) {
+            $newLane = 'hijau' === $jalurRaw ? 'green' : 'green';
+        }
+
+        // Deteksi perubahan nyata status/jalur/nopen CEISA untuk notifikasi lonceng admin
+        $hasChanged = (strtoupper($oldStatus) !== strtoupper($newStatus) && $newStatus !== '')
+            || ($oldNopen !== $newNopen && $newNopen !== '')
+            || ($oldLane !== $newLane && $newLane !== '');
+
+        if ($hasChanged) {
+            $docData['_change'] = [
+                'from_status' => $oldStatus ?: null,
+                'to_status'   => $newStatus,
+                'from_lane'   => $oldLane ?: null,
+                'to_lane'     => $newLane ?: null,
+                'nopen'       => $newNopen ?: null,
+                'changed_at'  => now()->toIso8601String(),
+                'read_by'     => [],
+            ];
+        } elseif (!empty($oldPayload['_change'])) {
+            // Pertahankan info perubahan terakhir & daftar user yang sudah membaca
+            $docData['_change'] = $oldPayload['_change'];
+        }
+
         $updates = [
             'ceisa_nomor_aju'      => $nomorAju ?: $shipment->ceisa_nomor_aju,
             'ceisa_doc_type'       => $docData['doc_type'] ?? $shipment->ceisa_doc_type,
-            'ceisa_nomor_daftar'   => $docData['nomor_daftar'] ?? $shipment->ceisa_nomor_daftar,
-            'ceisa_status'         => $statusRaw ?: $shipment->ceisa_status,
+            'ceisa_nomor_daftar'   => $newNopen ?: $shipment->ceisa_nomor_daftar,
+            'ceisa_status'         => $newStatus ?: $shipment->ceisa_status,
             'ceisa_last_synced_at' => now(),
             'ceisa_payload'        => $docData,
         ];
