@@ -249,7 +249,7 @@ class ShipmentDetail extends Component
         if (!$user) {
             return false;
         }
-        return $user->hasAnyRole(['super_admin', 'admin', 'director']);
+        return $user->hasRole(['super_admin', 'admin', 'director']);
     }
 
     public function unlockTrackingContainer(): void
