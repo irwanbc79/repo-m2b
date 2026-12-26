@@ -646,15 +646,16 @@
                                     if (!window.L || !this.$refs.mapBox) return;
                                     if (this.$refs.mapBox._leaflet_id) return;
                                     const map = L.map(this.$refs.mapBox, { scrollWheelZoom: false, attributionControl: true });
-                                    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
-                                        maxZoom: 16,
-                                        attribution: '&copy; OpenStreetMap &copy; CARTO'
+                                    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                                        maxZoom: 18,
+                                        attribution: '&copy; OpenStreetMap contributors'
                                     }).addTo(map);
                                     const latlngs = pts.map(p => [p.lat, p.lng]);
                                     L.polyline(latlngs, { color: '#0F2C59', weight: 3, dashArray: '6, 6', opacity: 0.9 }).addTo(map);
                                     pts.forEach(p => {
                                         const color = p.role === 'POD' ? '#059669' : (p.role === 'POL' ? '#2563EB' : '#D97706');
                                         L.circleMarker([p.lat, p.lng], { radius: 7, fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 1 })
+                                            .bindTooltip(p.role + ': ' + p.name.split(',')[0], { permanent: true, direction: p.role === 'POD' ? 'left' : 'right', offset: [8, 0] })
                                             .bindPopup('<b>' + p.role + '</b>: ' + p.name + (p.locode ? ' (' + p.locode + ')' : ''))
                                             .addTo(map);
                                     });
