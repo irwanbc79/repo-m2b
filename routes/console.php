@@ -94,3 +94,11 @@ Schedule::command('email:sync')
     ->runInBackground()
     ->timezone('Asia/Jakarta');
 
+// 10. Auto-sync status CEISA 4.0 tiap 15 menit untuk shipment berjalan yang sudah
+// tertaut Nomor Aju (jaring pengaman otomatis di samping push webhook dari ceisa.m2b.co.id).
+Schedule::command('ceisa:sync-active-shipments')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->timezone('Asia/Jakarta');
+
