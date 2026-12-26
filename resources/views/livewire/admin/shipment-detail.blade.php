@@ -572,16 +572,18 @@
         </div>
         @endif
 
-        {{-- 🚢 LIVE VESSEL & CONTAINER TRACKING (PANVAYA) — Khusus Shipment Laut Impor/Ekspor --}}
+        {{-- 🚢 / ✈️ LIVE TRACKING (PANVAYA: Kontainer, B/L, Booking & Air MAWB) --}}
         @if(in_array(strtolower($shipment->service_type ?? ''), ['import', 'export'], true))
         @php
             $tPayload = is_array($shipment->tracking_payload) ? $shipment->tracking_payload : [];
             $tEvents = (array) ($tPayload['events'] ?? []);
             $tVessels = (array) ($tPayload['vessels'] ?? []);
             $tMapPoints = (array) ($tPayload['map_points'] ?? []);
+            $tAllContainers = (array) ($tPayload['all_containers'] ?? []);
+            $tIsAir = ($tPayload['mode'] ?? '') === 'air' || $trackingRefType === 'awb' || strtolower((string) ($shipment->shipment_type ?? '')) === 'air';
             $tDischarged = $shipment->tracking_discharged_at;
             $tFreeTimeDays = 7;
-            $tDemurrageDay = $tDischarged ? max(1, (int) $tDischarged->copy()->startOfDay()->diffInDays(now()->startOfDay()) + 1) : null;
+            $tDemurrageDay = (!$tIsAir && $tDischarged) ? max(1, (int) $tDischarged->copy()->startOfDay()->diffInDays(now()->startOfDay()) + 1) : null;
             $tIsCompleted = in_array(strtolower((string) ($shipment->status ?? '')), ['completed', 'cancel', 'cancelled'], true)
                 || strtolower((string) ($tPayload['status'] ?? '')) === 'delivered';
             $tIsPrivileged = $this->isTrackingPrivileged();
@@ -594,7 +596,7 @@
             <div class="flex flex-wrap items-center justify-between gap-3">
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="text-xs font-black text-[#0F2C59] flex items-center gap-1.5">
-                        🚢 Live Vessel &amp; Container Tracking
+                        {{ $tIsAir ? '✈️ Live Air Cargo Tracking (MAWB)' : '🚢 Live Vessel & Container Tracking' }}
                     </span>
                     @if($shipment->tracking_container_no)
                         <span class="text-[11px] font-mono font-black px-2 py-0.5 rounded bg-slate-100 border border-slate-300 text-slate-900">
@@ -607,7 +609,7 @@
                         </span>
                     @endif
                     @if($shipment->tracking_status)
-                        <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full {{ $tDischarged ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-800 border border-blue-200' }}">
+                        <span class="text-[10px] font-extrabold px-2.5 py-0.5 rounded-full {{ ($tDischarged || !empty($tPayload['pod_is_actual'])) ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-800 border border-blue-200' }}">
                             {{ $shipment->tracking_status }}
                         </span>
                     @endif
@@ -623,9 +625,20 @@
 
                 @if($this->canManage())
                 <div class="flex flex-wrap items-center gap-1.5">
-                    <input type="text" wire:model="trackingContainerInput" placeholder="No. Kontainer (mis. TEXU0023788)"
+                    @if(!$tIsAir)
+                    <select wire:model.live="trackingRefType"
+                            @disabled($tLocked || $tIsCompleted)
+                            class="text-xs font-bold border border-slate-300 rounded-lg px-2 py-1.5 {{ ($tLocked || $tIsCompleted) ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-white' }}">
+                        <option value="container">Kontainer</option>
+                        <option value="bol">Bill of Lading (B/L)</option>
+                        <option value="bk">Booking</option>
+                    </select>
+                    @endif
+                    <input type="text" wire:model="trackingContainerInput"
+                           placeholder="{{ $tIsAir ? 'No. MAWB (mis. 232-84910234)' : ($trackingRefType === 'bol' ? 'No. B/L (mis. OOLU23436110160)' : ($trackingRefType === 'bk' ? 'No. Booking' : 'No. Kontainer (mis. TEXU0023788)')) }}"
                            @disabled($tLocked || $tIsCompleted)
-                           class="text-xs font-mono uppercase border border-slate-300 rounded-lg px-2.5 py-1.5 {{ ($tLocked || $tIsCompleted) ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:bg-white' }} w-48">
+                           class="text-xs font-mono uppercase border border-slate-300 rounded-lg px-2.5 py-1.5 {{ ($tLocked || $tIsCompleted) ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:bg-white' }} w-52">
+                    @if(!$tIsAir)
                     <select wire:model="trackingScacInput"
                             @disabled($tLocked || $tIsCompleted)
                             class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 {{ ($tLocked || $tIsCompleted) ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:bg-white' }}">
@@ -634,9 +647,10 @@
                             <option value="{{ $scacCode }}">{{ $scacLabel }}</option>
                         @endforeach
                     </select>
+                    @endif
                     @if($tLocked && $tIsPrivileged && !$tIsCompleted)
                         <button type="button" wire:click="unlockTrackingContainer"
-                                title="Khusus Admin/Direktur: buka kunci untuk mengganti nomor kontainer"
+                                title="Khusus Admin/Direktur: buka kunci untuk mengganti referensi tracking"
                                 class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition">
                             🔓 Ganti
                         </button>
@@ -652,16 +666,25 @@
                     @else
                         <button type="button"
                                 wire:click="syncContainerTracking"
-                                wire:confirm="Lacak kontainer {{ strtoupper($trackingContainerInput ?: 'ini') }} untuk Shipment #{{ $shipment->awb_number }}? (Memakai 1 kredit Panvaya)"
+                                wire:confirm="Lacak {{ $tIsAir ? 'MAWB' : strtoupper($trackingRefType) }} {{ strtoupper($trackingContainerInput ?: 'ini') }} untuk Shipment #{{ $shipment->awb_number }}? (Memakai 1 kredit Panvaya)"
                                 wire:loading.attr="disabled"
                                 class="text-xs font-bold px-3.5 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-blue-900 text-white transition shadow-xs">
-                            <span wire:loading.remove wire:target="syncContainerTracking">🚢 Lacak Live</span>
+                            <span wire:loading.remove wire:target="syncContainerTracking">{{ $tIsAir ? '✈️ Lacak Live' : '🚢 Lacak Live' }}</span>
                             <span wire:loading wire:target="syncContainerTracking">Melacak...</span>
                         </button>
                     @endif
                 </div>
                 @endif
             </div>
+
+            @if(count($tAllContainers) > 1)
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span class="font-bold text-slate-500">Kontainer dalam B/L ini ({{ count($tAllContainers) }}):</span>
+                @foreach($tAllContainers as $cNo)
+                    <span class="font-mono font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">{{ $cNo }}</span>
+                @endforeach
+            </div>
+            @endif
 
             @if(!empty($tEvents))
             {{-- Konten 2 Kolom: Peta Rute + Info Kapal (Kiri) | Timeline Milestone (Kanan) --}}
@@ -719,17 +742,21 @@
                     </div>
                     @endif
 
-                    {{-- Strip Info Kapal & Pelabuhan --}}
+                    {{-- Strip Info Kapal / Penerbangan --}}
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
                         @foreach($tVessels as $idx => $v)
                         <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
                             <div class="min-w-0">
                                 <span class="text-[10px] font-bold uppercase text-slate-400 block">
-                                    {{ $idx === 0 && count($tVessels) > 1 ? 'Mother Vessel' : (count($tVessels) > 1 ? 'Feeder Vessel' : 'Vessel') }}
+                                    {{ $tIsAir ? 'Penerbangan / Flight' : ($idx === 0 && count($tVessels) > 1 ? 'Mother Vessel' : (count($tVessels) > 1 ? 'Feeder Vessel' : 'Vessel')) }}
                                 </span>
-                                <span class="font-black text-slate-900 truncate block">🚢 {{ $v['name'] }}</span>
+                                <span class="font-black text-slate-900 truncate block">{{ $tIsAir ? '✈️' : '🚢' }} {{ $v['name'] }}</span>
                                 <span class="text-[11px] font-mono text-slate-500">
-                                    Voy: {{ $v['voyage'] ?: '-' }} @if(!empty($v['imo'])) · IMO {{ $v['imo'] }} @endif
+                                    @if($tIsAir)
+                                        {{ $v['voyage'] ?: 'Air Cargo' }}
+                                    @else
+                                        Voy: {{ $v['voyage'] ?: '-' }} @if(!empty($v['imo'])) · IMO {{ $v['imo'] }} @endif
+                                    @endif
                                 </span>
                             </div>
                             @if(!empty($v['flag']))
@@ -741,7 +768,7 @@
 
                     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 px-1">
                         <span>
-                            Pelayaran: <b class="text-slate-800">{{ $shipment->tracking_carrier_name ?: $shipment->tracking_carrier_scac }}</b>
+                            {{ $tIsAir ? 'Maskapai' : 'Pelayaran' }}: <b class="text-slate-800">{{ $shipment->tracking_carrier_name ?: $shipment->tracking_carrier_scac }}</b>
                             @if($shipment->tracking_eta_at)
                                 · {{ !empty($tPayload['pod_is_actual']) ? 'Tiba Aktual' : 'ETA POD' }}:
                                 <b class="text-emerald-700">{{ $shipment->tracking_eta_at->format('d M Y H:i') }}</b>
@@ -783,7 +810,11 @@
             </div>
             @else
                 <p class="text-[11px] text-slate-500">
-                    Masukkan <b>Nomor Kontainer</b> dan pilih <b>Pelayaran</b> lalu klik <b>🚢 Lacak Live</b> untuk menarik posisi kapal, peta rute, ETA aktual, dan countdown free time demurrage (hemat kuota: hanya menarik saat diklik).
+                    @if($tIsAir)
+                        Masukkan <b>Nomor MAWB 11 digit</b> (maskapai otomatis terdeteksi) lalu klik <b>✈️ Lacak Live</b> untuk menarik posisi penerbangan, peta rute udara, dan milestone bandara.
+                    @else
+                        Pilih <b>Kontainer / B/L / Booking</b> dan <b>Pelayaran</b> lalu klik <b>🚢 Lacak Live</b> untuk menarik posisi kapal, peta rute, ETA aktual, dan countdown free time demurrage (hemat kuota: hanya menarik saat diklik).
+                    @endif
                 </p>
             @endif
         </div>

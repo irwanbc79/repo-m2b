@@ -131,4 +131,54 @@ class PanvayaTrackingTest extends TestCase
         $done = $svc->validateBeforeTrack($other, 'MSKU1234567', true);
         $this->assertFalse($done['ok']);
     }
+
+    public function test_panvaya_tracks_air_mawb_and_detects_arrival_at_kualanamu(): void
+    {
+        config([
+            'services.panvaya.base_url' => 'https://api.panvaya.com',
+            'services.panvaya.api_key'  => 'pv_test_air_123',
+        ]);
+
+        $cust = Customer::create(['company_name' => 'PT Dira Baraka Mulia', 'customer_code' => 'DBM-01']);
+        $air = Shipment::create([
+            'customer_id'   => $cust->id,
+            'awb_number'    => 'IMP-261209-294',
+            'shipment_type' => 'air',
+            'service_type'  => 'import',
+            'status'        => 'in_progress',
+            'origin'        => 'Malaysia',
+            'destination'   => 'Kualanamu',
+            'notes'         => 'MAWB 232-84910234',
+        ]);
+
+        $this->assertSame('232-84910234', PanvayaTrackingService::detectMawbFromShipment($air));
+
+        Http::fake([
+            'https://api.panvaya.com/api/v1/track/air' => Http::response([
+                'data' => [
+                    'airline'     => ['iata' => 'MH', 'name' => 'Malaysia Airlines Cargo'],
+                    'status'      => 'arrived',
+                    'origin'      => ['iata' => 'KUL'],
+                    'destination' => ['iata' => 'KNO'],
+                    'pieces'      => 14,
+                    'weight'      => 420,
+                    'flights'     => [['flight_number' => 'MH 860', 'origin' => 'KUL -> KNO']],
+                    'events'      => [
+                        ['event_code' => 'DEP', 'event_name' => 'Flight Departed', 'airport_code' => 'KUL', 'event_time' => '2026-12-09T13:30:00', 'actual' => true],
+                        ['event_code' => 'ARR', 'event_name' => 'Flight Arrived', 'airport_code' => 'KNO', 'event_time' => '2026-12-09T14:25:00', 'actual' => true],
+                    ],
+                ],
+            ], 200),
+        ]);
+
+        $res = app(PanvayaTrackingService::class)->trackAirWaybill($air, '23284910234', false);
+        $this->assertTrue($res['ok']);
+
+        $air->refresh();
+        $this->assertSame('232-84910234', $air->tracking_container_no);
+        $this->assertSame('air', $air->tracking_payload['mode']);
+        $this->assertSame('14 Koli · 420 kg', $air->tracking_equipment);
+        $this->assertCount(2, $air->tracking_payload['map_points']);
+        $this->assertSame('arrived', $air->tracking_payload['_alert']['kind'] ?? null);
+    }
 }

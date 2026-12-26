@@ -20,17 +20,17 @@ class ShipmentDetail extends Component
     use WithFileUploads;
 
     public $shipment;
-    
+
     // State Edit
     public $isModalOpen = false;
     public $isEditing = false;
     public $form = [];
-    public $mark_as_completed = false; 
+    public $mark_as_completed = false;
 
     // State Upload
     public $file_upload;
     public $doc_type = '';
-    
+
     // Modal Preview Properties
     public $showDocPreview = false;
     public $previewDoc = null;
@@ -132,9 +132,10 @@ class ShipmentDetail extends Component
     public bool $showCeisaPicker = false;
     public bool $showCeisaDetailModal = false;
 
-    // ===== Panvaya Live Container & Vessel Tracking =====
+    // ===== Panvaya Live Container / B/L / Air Cargo (MAWB) Tracking =====
     public string $trackingContainerInput = '';
     public string $trackingScacInput = '';
+    public string $trackingRefType = 'container'; // container | bol | bk | awb
     public bool $trackingUnlocked = false;
 
     public function mount($id)
@@ -152,7 +153,16 @@ class ShipmentDetail extends Component
         ])->findOrFail($id);
 
         $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
-        $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
+        $isAir = strtolower((string) ($this->shipment->shipment_type ?? '')) === 'air';
+        $savedRefType = data_get($this->shipment->tracking_payload, 'ref_type');
+        $this->trackingRefType = $savedRefType ?: ($isAir ? 'awb' : 'container');
+        $this->trackingContainerInput = $isAir
+            ? \App\Services\PanvayaTrackingService::detectMawbFromShipment($this->shipment)
+            : (\App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment)
+                ?: \App\Services\PanvayaTrackingService::detectBlFromShipment($this->shipment));
+        if (!$isAir && !$savedRefType && $this->trackingContainerInput !== '' && !preg_match('/^[A-Z]{4}\d{7}$/', $this->trackingContainerInput)) {
+            $this->trackingRefType = 'bol';
+        }
         $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
 
         // Bangun checklist dokumen sekali (aditif; aman bila tabel belum ada).
@@ -201,12 +211,12 @@ class ShipmentDetail extends Component
         }
 
         $this->shipment->update([
-            'ceisa_nomor_aju'      => null,
-            'ceisa_doc_type'       => null,
-            'ceisa_nomor_daftar'   => null,
-            'ceisa_status'         => null,
+            'ceisa_nomor_aju' => null,
+            'ceisa_doc_type' => null,
+            'ceisa_nomor_daftar' => null,
+            'ceisa_status' => null,
             'ceisa_last_synced_at' => null,
-            'ceisa_payload'        => null,
+            'ceisa_payload' => null,
         ]);
         $this->shipment->refresh();
         $this->ceisaNomorAjuInput = '';
@@ -232,8 +242,8 @@ class ShipmentDetail extends Component
         if ($result['ok']) {
             $this->shipment->refresh();
             $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
-        $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
-        $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
+            $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
+            $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
             session()->flash('message', '✅ ' . $result['message']);
             if (!empty($result['warning'])) {
                 session()->flash('warning', $result['warning']);
@@ -261,19 +271,25 @@ class ShipmentDetail extends Component
     public function syncContainerTracking(): void
     {
         abort_unless($this->canManage(), 403);
-        $res = app(\App\Services\PanvayaTrackingService::class)->trackOceanContainer(
-            $this->shipment,
-            $this->trackingContainerInput,
-            $this->trackingScacInput,
-            $this->isTrackingPrivileged()
-        );
+        $svc = app(\App\Services\PanvayaTrackingService::class);
+        $isAir = $this->trackingRefType === 'awb' || strtolower((string) ($this->shipment->shipment_type ?? '')) === 'air';
+
+        $res = $isAir
+            ? $svc->trackAirWaybill($this->shipment, $this->trackingContainerInput, $this->isTrackingPrivileged())
+            : $svc->trackOceanContainer(
+                $this->shipment,
+                $this->trackingContainerInput,
+                $this->trackingScacInput,
+                $this->isTrackingPrivileged(),
+                $this->trackingRefType
+            );
 
         if ($res['ok']) {
             $this->shipment->refresh();
             $this->trackingContainerInput = (string) ($this->shipment->tracking_container_no ?? $this->trackingContainerInput);
             $this->trackingScacInput = (string) ($this->shipment->tracking_carrier_scac ?? $this->trackingScacInput);
             $this->trackingUnlocked = false;
-            session()->flash('message', '🚢 ' . $res['message']);
+            session()->flash('message', ($isAir ? '✈️ ' : '🚢 ') . $res['message']);
         } else {
             session()->flash('warning', '⛔ ' . $res['message']);
         }
@@ -335,12 +351,16 @@ class ShipmentDetail extends Component
         abort_unless($this->canManage(), 403);
         $this->validate([
             'req_doc_type' => 'required|string',
-            'req_note'     => 'nullable|string|max:500',
-            'req_due'      => 'nullable|date',
+            'req_note' => 'nullable|string|max:500',
+            'req_due' => 'nullable|date',
         ]);
 
         app(\App\Services\DocumentChecklistService::class)->requestFromCustomer(
-            $this->shipment, $this->req_doc_type, $this->req_note ?: null, $this->req_due ?: null, Auth::id()
+            $this->shipment,
+            $this->req_doc_type,
+            $this->req_note ?: null,
+            $this->req_due ?: null,
+            Auth::id()
         );
         ActivityLog::record('Shipment', 'MINTA DOKUMEN', $this->shipment->awb_number, "Minta '{$this->req_doc_type}' ke customer");
         $this->showDocReqModal = false;
@@ -440,7 +460,11 @@ class ShipmentDetail extends Component
         abort_unless($this->canManage(), 403);
         $note = 'Perkiraan izin/lartas dari analisa AI — mohon konfirmasi & lengkapi bila berlaku.';
         app(\App\Services\DocumentChecklistService::class)->requestFromCustomer(
-            $this->shipment, $docType, $note, null, Auth::id()
+            $this->shipment,
+            $docType,
+            $note,
+            null,
+            Auth::id()
         );
         ActivityLog::record('Shipment', 'MINTA DOKUMEN', $this->shipment->awb_number, "Minta '{$docType}' (rekomendasi AI) ke customer");
         session()->flash('message', "Permintaan '{$docType}' dikirim ke customer.");
@@ -451,7 +475,9 @@ class ShipmentDetail extends Component
     {
         abort_unless($this->canManage(), 403);
         app(\App\Services\DocumentChecklistService::class)->addRequirement(
-            $this->shipment, $docType, ['source' => 'ai-lartas', 'responsibility' => 'customer']
+            $this->shipment,
+            $docType,
+            ['source' => 'ai-lartas', 'responsibility' => 'customer']
         );
         session()->flash('message', "'{$docType}' ditambahkan ke checklist.");
     }
@@ -478,12 +504,14 @@ class ShipmentDetail extends Component
     {
         try {
             $hs = trim((string) $this->shipment->hs_code);
-            if ($hs === '') return null;
+            if ($hs === '')
+                return null;
 
             $ids = \App\Models\Shipment::where('hs_code', $hs)
                 ->where('id', '!=', $this->shipment->id)
                 ->pluck('id');
-            if ($ids->isEmpty()) return null;
+            if ($ids->isEmpty())
+                return null;
 
             // Kategori lartas dari katalog untuk memfilter dokumen yang relevan.
             $lartasNames = \App\Models\DocumentType::where('category', 'lartas')->pluck('doc_type');
@@ -502,14 +530,14 @@ class ShipmentDetail extends Component
     {
         abort_unless($this->canManage(), 403);
         $ref = $this->lartasReference;
-        $this->ref_is_free       = $ref->is_free ?? false;
-        $this->ref_izin_names    = $ref->izin_names ?? '';
-        $this->ref_izin_code     = $ref->izin_code ?? '';
+        $this->ref_is_free = $ref->is_free ?? false;
+        $this->ref_izin_names = $ref->izin_names ?? '';
+        $this->ref_izin_code = $ref->izin_code ?? '';
         $this->ref_komoditi_group = $ref->komoditi_group ?? '';
-        $this->ref_regulation    = $ref->regulation ?? '';
-        $this->ref_description   = $ref->description ?? '';
-        $this->ref_keterangan    = $ref->keterangan ?? '';
-        $this->ref_doc_types     = $ref->doc_types ?? [];
+        $this->ref_regulation = $ref->regulation ?? '';
+        $this->ref_description = $ref->description ?? '';
+        $this->ref_keterangan = $ref->keterangan ?? '';
+        $this->ref_doc_types = $ref->doc_types ?? [];
         $this->showRekamInsw = true;
     }
 
@@ -524,26 +552,26 @@ class ShipmentDetail extends Component
         }
 
         $this->validate([
-            'ref_izin_names'  => 'nullable|string|max:255',
-            'ref_izin_code'   => 'nullable|string|max:60',
-            'ref_regulation'  => 'nullable|string|max:255',
-            'ref_doc_types'   => 'array',
+            'ref_izin_names' => 'nullable|string|max:255',
+            'ref_izin_code' => 'nullable|string|max:60',
+            'ref_regulation' => 'nullable|string|max:255',
+            'ref_doc_types' => 'array',
         ]);
 
         \App\Models\LartasReference::updateOrCreate(
             ['hs_code' => $hs, 'trade_flow' => $this->tradeFlow()],
             [
-                'is_free'        => (bool) $this->ref_is_free,
-                'izin_names'     => $this->ref_izin_names ?: null,
-                'izin_code'      => $this->ref_izin_code ?: null,
+                'is_free' => (bool) $this->ref_is_free,
+                'izin_names' => $this->ref_izin_names ?: null,
+                'izin_code' => $this->ref_izin_code ?: null,
                 'komoditi_group' => $this->ref_komoditi_group ?: null,
-                'regulation'     => $this->ref_regulation ?: null,
-                'description'    => $this->ref_description ?: null,
-                'keterangan'     => $this->ref_keterangan ?: null,
-                'doc_types'      => array_values(array_filter($this->ref_doc_types)),
-                'source'         => 'INSW/INTR',
-                'checked_by'     => Auth::id(),
-                'checked_at'     => now(),
+                'regulation' => $this->ref_regulation ?: null,
+                'description' => $this->ref_description ?: null,
+                'keterangan' => $this->ref_keterangan ?: null,
+                'doc_types' => array_values(array_filter($this->ref_doc_types)),
+                'source' => 'INSW/INTR',
+                'checked_by' => Auth::id(),
+                'checked_at' => now(),
             ]
         );
         ActivityLog::record('Shipment', 'REKAM LARTAS INSW', $this->shipment->awb_number, "HS {$hs}");
@@ -564,14 +592,14 @@ class ShipmentDetail extends Component
         \App\Models\LartasReference::updateOrCreate(
             ['hs_code' => $hs, 'trade_flow' => $flow],
             [
-                'is_free'     => true,
-                'izin_names'  => null,
-                'izin_code'   => null,
-                'doc_types'   => [],
+                'is_free' => true,
+                'izin_names' => null,
+                'izin_code' => null,
+                'doc_types' => [],
                 'description' => 'Ditandai bebas lartas oleh staf (verifikasi INSW).',
-                'source'      => 'INSW/INTR',
-                'checked_by'  => Auth::id(),
-                'checked_at'  => now(),
+                'source' => 'INSW/INTR',
+                'checked_by' => Auth::id(),
+                'checked_at' => now(),
             ]
         );
         ActivityLog::record('Shipment', 'REKAM LARTAS INSW', $this->shipment->awb_number, "HS {$hs} ({$flow}) = bebas lartas");
@@ -583,7 +611,8 @@ class ShipmentDetail extends Component
     {
         abort_unless($this->canManage(), 403);
         $ref = $this->lartasReference;
-        if (! $ref || empty($ref->doc_types)) return;
+        if (!$ref || empty($ref->doc_types))
+            return;
         $svc = app(\App\Services\DocumentChecklistService::class);
         foreach ($ref->doc_types as $dt) {
             $svc->requestFromCustomer($this->shipment, $dt, 'Wajib per data INSW (' . ($ref->izin_names ?: $ref->izin_code) . ')', null, Auth::id());
@@ -596,12 +625,26 @@ class ShipmentDetail extends Component
     {
         abort_unless($this->canManage(), 403, 'Anda tidak memiliki izin untuk mengubah pengiriman.');
         $this->form = $this->shipment->only([
-            'customer_id', 'awb_number', 'origin', 'destination', 
-            'service_type', 'shipment_type', 'container_mode', 'container_info',
-            'pieces', 'package_type', 'weight', 'volume', 'hs_code', 'status', 'lane_status', 'estimated_arrival', 'notes'
+            'customer_id',
+            'awb_number',
+            'origin',
+            'destination',
+            'service_type',
+            'shipment_type',
+            'container_mode',
+            'container_info',
+            'pieces',
+            'package_type',
+            'weight',
+            'volume',
+            'hs_code',
+            'status',
+            'lane_status',
+            'estimated_arrival',
+            'notes'
         ]);
-        
-        if($this->form['estimated_arrival']) {
+
+        if ($this->form['estimated_arrival']) {
             $this->form['estimated_arrival'] = date('Y-m-d', strtotime($this->form['estimated_arrival']));
         }
 
@@ -654,10 +697,10 @@ class ShipmentDetail extends Component
         if ($oldStatus !== $this->form['status']) {
             $effectiveStatusLabel = $this->shipment->fresh()->getEffectiveStatusLabel();
             ActivityLog::record('Shipment', 'UPDATE STATUS', $this->shipment->awb_number, "Status otomatis berubah ke '{$effectiveStatusLabel}'");
-            
+
             // --- PANGGIL NOTIFIKASI JIKA STATUS SHIPMENT BERUBAH ---
             $this->sendUpdateNotification($effectiveStatusLabel, "STATUS SHIPMENT BERUBAH");
-            
+
         } else {
             ActivityLog::record('Shipment', 'UPDATE INFO', $this->shipment->awb_number, "Mengubah detail shipment.");
         }
@@ -673,14 +716,25 @@ class ShipmentDetail extends Component
     }
 
     // --- UPLOAD HANDLER ---
-    public function uploadPublic() { $this->processUpload(false); }
-    public function openInternalModal() { 
-        $this->reset(['file_upload', 'doc_type', 'custom_note', 'custom_description']); 
-        $this->doc_type = 'Foto Dokumentasi';
-        $this->showInternalModal = true; 
+    public function uploadPublic()
+    {
+        $this->processUpload(false);
     }
-    public function closeInternalModal() { $this->showInternalModal = false; }
-    public function uploadInternal() { $this->processUpload(true); $this->closeInternalModal(); }
+    public function openInternalModal()
+    {
+        $this->reset(['file_upload', 'doc_type', 'custom_note', 'custom_description']);
+        $this->doc_type = 'Foto Dokumentasi';
+        $this->showInternalModal = true;
+    }
+    public function closeInternalModal()
+    {
+        $this->showInternalModal = false;
+    }
+    public function uploadInternal()
+    {
+        $this->processUpload(true);
+        $this->closeInternalModal();
+    }
 
     protected function processUpload($isInternal)
     {
@@ -703,7 +757,7 @@ class ShipmentDetail extends Component
         $cleanDoc = preg_replace('/[^A-Za-z0-9_\-]/', '_', $this->doc_type);
         $prefix = $isInternal ? 'INTERNAL' : strtoupper($cleanDoc);
         $filename = $prefix . '_' . $cleanRef . '_' . time() . '.' . $ext;
-        
+
         $path = $this->file_upload->storeAs('documents/' . ($isInternal ? 'internal' : 'public'), $filename, 'public');
 
         $document = Document::create([
@@ -731,10 +785,12 @@ class ShipmentDetail extends Component
         // --- AUTO STATUS dari dokumen (pakai mapping RESMI getDocumentTriggers,
         //     tidak lagi hardcode; hanya MAJU, tak pernah mundur/melompat) ---
         $triggers = Shipment::getDocumentTriggers($this->shipment->service_type);
-        if (isset($triggers[$this->doc_type])
-            && !in_array($this->shipment->status, ['completed', 'cancel', 'cancelled'], true)) {
+        if (
+            isset($triggers[$this->doc_type])
+            && !in_array($this->shipment->status, ['completed', 'cancel', 'cancelled'], true)
+        ) {
 
-            $target  = $triggers[$this->doc_type];
+            $target = $triggers[$this->doc_type];
             $updates = [];
 
             // Hanya set status bila milestone dokumen ini >= status sekarang
@@ -766,8 +822,12 @@ class ShipmentDetail extends Component
 
             if (!empty($updates)) {
                 $this->shipment->update($updates);
-                ActivityLog::record('Shipment', 'AUTO STATUS', $this->shipment->awb_number,
-                    "Auto dari upload {$this->doc_type} → " . ($updates['status'] ?? $this->shipment->status));
+                ActivityLog::record(
+                    'Shipment',
+                    'AUTO STATUS',
+                    $this->shipment->awb_number,
+                    "Auto dari upload {$this->doc_type} → " . ($updates['status'] ?? $this->shipment->status)
+                );
             }
         }
 
@@ -789,15 +849,15 @@ class ShipmentDetail extends Component
         $this->shipment->refresh();
         session()->flash('message', $isInternal ? 'Bukti internal disimpan.' : 'Dokumen publik diunggah & Status diperbarui.');
     }
-    
+
     // --- FUNGSI KIRIM NOTIFIKASI (BARU) ---
     public function sendUpdateNotification($newStatus, $statusType)
     {
         // Mencoba mendapatkan email customer
         $customerEmail = $this->shipment->customer->user->email ?? $this->shipment->customer->email ?? null;
-        
+
         if ($customerEmail && $this->shipment->customer) {
-            
+
             // Data dinamis untuk template email
             $data = [
                 'shipment' => $this->shipment, // Pass seluruh objek shipment
@@ -817,17 +877,17 @@ class ShipmentDetail extends Component
                 // Menggunakan template baru yang sudah disesuaikan
                 Mail::send('emails.shipment-document-update', $data, function ($message) use ($customerEmail, $data) {
                     $message->to($customerEmail)
-                            ->subject("Pembaruan Status Pengiriman: {$data['newStatus']} - {$data['awb']}");
+                        ->subject("Pembaruan Status Pengiriman: {$data['newStatus']} - {$data['awb']}");
 
-                // Log ke sent_emails
-                \App\Models\SentEmail::create([
-                    'mailbox' => 'no_reply',
-                    'to_email' => $customerEmail,
-                    'subject' => "Pembaruan Status Pengiriman: {$data['newStatus']} - {$data['awb']}",
-                    'body' => "Status dokumen diupdate ke {$data['newStatus']}",
-                    'user_id' => auth()->id(),
-                    'user_name' => auth()->user()->name,
-                ]);
+                    // Log ke sent_emails
+                    \App\Models\SentEmail::create([
+                        'mailbox' => 'no_reply',
+                        'to_email' => $customerEmail,
+                        'subject' => "Pembaruan Status Pengiriman: {$data['newStatus']} - {$data['awb']}",
+                        'body' => "Status dokumen diupdate ke {$data['newStatus']}",
+                        'user_id' => auth()->id(),
+                        'user_name' => auth()->user()->name,
+                    ]);
                 });
             } catch (\Exception $e) {
                 // Log error jika email gagal, tapi jangan hentikan proses
@@ -873,7 +933,8 @@ class ShipmentDetail extends Component
 
     public function selectDocPreset($preset)
     {
-        if (empty($preset)) return;
+        if (empty($preset))
+            return;
 
         $this->editingDocDescription = $preset;
 
@@ -939,7 +1000,7 @@ class ShipmentDetail extends Component
             ->where('is_internal', false)
             ->firstOrFail();
         $this->allPublicDocs = $this->shipment->documents()->where('is_internal', false)->get();
-        $this->currentDocIndex = $this->allPublicDocs->search(function($doc) use ($docId) {
+        $this->currentDocIndex = $this->allPublicDocs->search(function ($doc) use ($docId) {
             return $doc->id == $docId;
         });
         $this->showDocPreview = true;
@@ -984,8 +1045,16 @@ class ShipmentDetail extends Component
         return $user && (
             $user->isAdminLevel()
             || $user->hasRole([
-                'super_admin', 'director', 'admin', 'manager', 'supervisor',
-                'finance', 'staff_accounting', 'accounting', 'auditor', 'konsultan_pajak',
+                'super_admin',
+                'director',
+                'admin',
+                'manager',
+                'supervisor',
+                'finance',
+                'staff_accounting',
+                'accounting',
+                'auditor',
+                'konsultan_pajak',
             ])
         );
     }
@@ -1015,24 +1084,24 @@ class ShipmentDetail extends Component
 
             return [
                 'shipment_count' => count($ids),
-                'invoice_count'  => $invoices->count(),
+                'invoice_count' => $invoices->count(),
                 'total_invoiced' => $totalInvoiced,
-                'total_paid'     => $totalPaid,
-                'total_unpaid'   => max(0, $totalInvoiced - $totalPaid),
+                'total_paid' => $totalPaid,
+                'total_unpaid' => max(0, $totalInvoiced - $totalPaid),
                 'job_cost_count' => $jobCostCount,
                 'total_job_cost' => $totalJobCost,
-                'net_margin'     => $totalInvoiced - $totalJobCost,
+                'net_margin' => $totalInvoiced - $totalJobCost,
             ];
         } catch (\Throwable $e) {
             return [
                 'shipment_count' => count($ids),
-                'invoice_count'  => 0,
+                'invoice_count' => 0,
                 'total_invoiced' => 0.0,
-                'total_paid'     => 0.0,
-                'total_unpaid'   => 0.0,
+                'total_paid' => 0.0,
+                'total_unpaid' => 0.0,
                 'job_cost_count' => 0,
                 'total_job_cost' => 0.0,
-                'net_margin'     => 0.0,
+                'net_margin' => 0.0,
             ];
         }
     }
@@ -1059,17 +1128,17 @@ class ShipmentDetail extends Component
         $allowedRegimes = array_keys(Shipment::getCustomsRegimes());
 
         $this->validate([
-            'regimeType'      => 'required|in:' . implode(',', $allowedRegimes),
-            'regimeDeadline'  => 'nullable|date',
+            'regimeType' => 'required|in:' . implode(',', $allowedRegimes),
+            'regimeDeadline' => 'nullable|date',
             'regimeReference' => 'nullable|string|max:120',
-            'regimeNotes'     => 'nullable|string|max:1000',
+            'regimeNotes' => 'nullable|string|max:1000',
         ]);
 
         $this->shipment->update([
-            'customs_regime'           => $this->regimeType,
-            'customs_deadline_at'      => $this->regimeDeadline ?: null,
+            'customs_regime' => $this->regimeType,
+            'customs_deadline_at' => $this->regimeDeadline ?: null,
             'customs_reference_number' => $this->regimeReference ? trim($this->regimeReference) : null,
-            'customs_regime_notes'     => $this->regimeNotes ? trim($this->regimeNotes) : null,
+            'customs_regime_notes' => $this->regimeNotes ? trim($this->regimeNotes) : null,
         ]);
 
         ActivityLog::record(
@@ -1077,8 +1146,8 @@ class ShipmentDetail extends Component
             'UPDATE REZIM KEPABEANAN',
             $this->shipment->awb_number,
             'Rezim: ' . $this->shipment->getCustomsRegimeLabel()
-                . ($this->regimeDeadline ? ' | Tenggat: ' . $this->regimeDeadline : '')
-                . ($this->regimeReference ? ' | Ref: ' . $this->regimeReference : '')
+            . ($this->regimeDeadline ? ' | Tenggat: ' . $this->regimeDeadline : '')
+            . ($this->regimeReference ? ' | Ref: ' . $this->regimeReference : '')
         );
 
         $this->showRegimeModal = false;
@@ -1139,16 +1208,16 @@ class ShipmentDetail extends Component
         $allowedFollowUps = array_keys($options);
 
         $this->validate([
-            'followUpRegime'      => 'required|in:' . implode(',', $allowedFollowUps),
-            'followUpAwb'         => 'required|string|max:100|unique:shipments,awb_number',
-            'followUpOrigin'      => 'required|string|max:255',
+            'followUpRegime' => 'required|in:' . implode(',', $allowedFollowUps),
+            'followUpAwb' => 'required|string|max:100|unique:shipments,awb_number',
+            'followUpOrigin' => 'required|string|max:255',
             'followUpDestination' => 'required|string|max:255',
-            'followUpReference'   => 'nullable|string|max:120',
-            'followUpDeadline'    => 'nullable|date',
-            'followUpPieces'      => 'nullable|integer|min:0|max:1000000',
-            'followUpWeight'      => 'nullable|numeric|min:0|max:10000000',
-            'followUpVolume'      => 'nullable|numeric|min:0|max:100000',
-            'followUpNotes'       => 'nullable|string|max:2000',
+            'followUpReference' => 'nullable|string|max:120',
+            'followUpDeadline' => 'nullable|date',
+            'followUpPieces' => 'nullable|integer|min:0|max:1000000',
+            'followUpWeight' => 'nullable|numeric|min:0|max:10000000',
+            'followUpVolume' => 'nullable|numeric|min:0|max:100000',
+            'followUpNotes' => 'nullable|string|max:2000',
         ], [
             'followUpAwb.unique' => 'Nomor AWB / Referensi ini sudah digunakan shipment lain.',
         ]);
@@ -1158,26 +1227,26 @@ class ShipmentDetail extends Component
 
         $child = DB::transaction(function () use ($targetService, $rootId) {
             $payload = [
-                'customer_id'              => $this->shipment->customer_id,
-                'parent_shipment_id'       => $rootId,
-                'awb_number'               => trim($this->followUpAwb),
-                'shipment_type'            => $this->shipment->shipment_type ?: 'sea',
-                'service_type'             => $targetService,
-                'customs_regime'           => $this->followUpRegime,
-                'status'                   => Shipment::STATUS_PENDING,
-                'origin'                   => trim($this->followUpOrigin),
-                'destination'              => trim($this->followUpDestination),
-                'shipper_name'             => $this->shipment->consignee_name,
-                'consignee_name'           => $this->shipment->shipper_name,
-                'weight'                   => $this->followUpWeight !== '' ? $this->followUpWeight : null,
-                'volume'                   => $this->followUpVolume !== '' ? $this->followUpVolume : null,
-                'pieces'                   => $this->followUpPieces !== '' ? $this->followUpPieces : null,
-                'commodity'                => $this->shipment->commodity,
-                'hs_code'                  => $this->shipment->hs_code,
-                'customs_deadline_at'      => $this->followUpDeadline ?: null,
+                'customer_id' => $this->shipment->customer_id,
+                'parent_shipment_id' => $rootId,
+                'awb_number' => trim($this->followUpAwb),
+                'shipment_type' => $this->shipment->shipment_type ?: 'sea',
+                'service_type' => $targetService,
+                'customs_regime' => $this->followUpRegime,
+                'status' => Shipment::STATUS_PENDING,
+                'origin' => trim($this->followUpOrigin),
+                'destination' => trim($this->followUpDestination),
+                'shipper_name' => $this->shipment->consignee_name,
+                'consignee_name' => $this->shipment->shipper_name,
+                'weight' => $this->followUpWeight !== '' ? $this->followUpWeight : null,
+                'volume' => $this->followUpVolume !== '' ? $this->followUpVolume : null,
+                'pieces' => $this->followUpPieces !== '' ? $this->followUpPieces : null,
+                'commodity' => $this->shipment->commodity,
+                'hs_code' => $this->shipment->hs_code,
+                'customs_deadline_at' => $this->followUpDeadline ?: null,
                 'customs_reference_number' => $this->followUpReference ? trim($this->followUpReference) : null,
-                'customs_regime_notes'     => $this->followUpNotes ? trim($this->followUpNotes) : null,
-                'notes'                    => $this->followUpNotes ? trim($this->followUpNotes) : null,
+                'customs_regime_notes' => $this->followUpNotes ? trim($this->followUpNotes) : null,
+                'notes' => $this->followUpNotes ? trim($this->followUpNotes) : null,
             ];
 
             foreach (['container_mode', 'container_info', 'package_type'] as $optionalCol) {
@@ -1244,7 +1313,7 @@ class ShipmentDetail extends Component
     // ===================================
     // FIELD DOCUMENTATION METHODS
     // ===================================
-    
+
     public $showPhotoUpload = false;
 
     public function togglePhotoUpload()
