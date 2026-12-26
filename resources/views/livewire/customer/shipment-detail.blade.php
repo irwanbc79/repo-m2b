@@ -183,6 +183,159 @@
         </div>
     </div>
 
+    {{-- 🚢 LACAK POSISI KAPAL & KONTAINER (Read-Only untuk Customer) --}}
+    @php
+        $ctPayload = is_array($shipment->tracking_payload) ? $shipment->tracking_payload : [];
+        $ctEvents = (array) ($ctPayload['events'] ?? []);
+        $ctVessels = (array) ($ctPayload['vessels'] ?? []);
+        $ctMapPoints = (array) ($ctPayload['map_points'] ?? []);
+        $ctProgress = (int) ($ctPayload['progress'] ?? 0);
+        $ctPodName = $ctPayload['pod']['name'] ?? $shipment->destination ?? 'Pelabuhan Tujuan';
+        $ctLatestVessel = !empty($ctVessels) ? end($ctVessels) : null;
+        $ctFriendlyStatus = $shipment->tracking_discharged_at
+            ? ('Sudah Bongkar di ' . $ctPodName)
+            : (($ctPayload['status'] ?? '') === 'delivered' ? 'Terkirim' : 'Dalam Perjalanan Laut');
+    @endphp
+    @if(!empty($ctEvents))
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <h3 class="font-black text-slate-900 text-sm flex items-center gap-2">
+                    <span>🚢</span> Lacak Posisi Kapal &amp; Kontainer
+                </h3>
+                <p class="text-xs text-slate-500 mt-0.5">
+                    Kontainer <b class="font-mono text-slate-800">{{ $shipment->tracking_container_no }}</b>
+                    @if($shipment->tracking_equipment) · {{ $shipment->tracking_equipment }} @endif
+                    @if($shipment->tracking_carrier_name) · {{ $shipment->tracking_carrier_name }} @endif
+                </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2.5">
+                @if($ctProgress > 0)
+                <div class="flex items-center gap-2">
+                    <div class="w-24 bg-slate-200 rounded-full overflow-hidden" style="height: 8px;">
+                        <div class="bg-emerald-500 h-full rounded-full" style="width: {{ min(100, $ctProgress) }}%;"></div>
+                    </div>
+                    <span class="text-[11px] font-bold text-slate-600">{{ $ctProgress }}%</span>
+                </div>
+                @endif
+                <span class="text-xs font-extrabold px-3 py-1 rounded-full {{ $shipment->tracking_discharged_at ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-800 border border-blue-200' }}">
+                    {{ $ctFriendlyStatus }}
+                </span>
+            </div>
+        </div>
+
+        <div class="p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+            {{-- Kiri: Peta Rute Kapal + Info Kapal Terkini --}}
+            <div class="lg:col-span-7 space-y-3">
+                @if(count($ctMapPoints) >= 2)
+                <div wire:ignore
+                     x-data="{
+                        initCustMap() {
+                            const pts = @js($ctMapPoints);
+                            const render = () => {
+                                if (!window.L || !this.$refs.custMapBox) return;
+                                if (this.$refs.custMapBox._leaflet_id) return;
+                                const map = L.map(this.$refs.custMapBox, { scrollWheelZoom: false, attributionControl: true });
+                                L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                                    maxZoom: 18,
+                                    attribution: '&copy; OpenStreetMap contributors'
+                                }).addTo(map);
+                                const latlngs = pts.map(p => [p.lat, p.lng]);
+                                L.polyline(latlngs, { color: '#0F2C59', weight: 3, dashArray: '6, 6', opacity: 0.9 }).addTo(map);
+                                pts.forEach(p => {
+                                    const color = p.role === 'POD' ? '#059669' : (p.role === 'POL' ? '#2563EB' : '#D97706');
+                                    const label = p.role === 'POL' ? 'Asal' : (p.role === 'POD' ? 'Tujuan' : 'Transit');
+                                    L.circleMarker([p.lat, p.lng], { radius: 7, fillColor: color, color: '#ffffff', weight: 2, fillOpacity: 1 })
+                                        .bindTooltip(label + ': ' + p.name.split(',')[0], { permanent: true, direction: p.role === 'POD' ? 'left' : 'right', offset: [8, 0] })
+                                        .bindPopup('<b>' + label + '</b>: ' + p.name)
+                                        .addTo(map);
+                                });
+                                map.fitBounds(latlngs, { padding: [32, 32] });
+                                setTimeout(() => map.invalidateSize(), 250);
+                            };
+                            if (!document.getElementById('leaflet-css-cdn')) {
+                                const link = document.createElement('link');
+                                link.id = 'leaflet-css-cdn';
+                                link.rel = 'stylesheet';
+                                link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                                document.head.appendChild(link);
+                            }
+                            if (window.L) { render(); }
+                            else if (!document.getElementById('leaflet-js-cdn')) {
+                                const s = document.createElement('script');
+                                s.id = 'leaflet-js-cdn';
+                                s.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+                                s.onload = render;
+                                document.head.appendChild(s);
+                            } else {
+                                setTimeout(render, 600);
+                            }
+                        }
+                     }"
+                     x-init="initCustMap()"
+                     class="rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
+                     style="min-height: 250px;">
+                    <div x-ref="custMapBox" style="width: 100%; height: 250px; position: relative; z-index: 1;"></div>
+                </div>
+                @endif
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    @if($ctLatestVessel)
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 block">Kapal Terkini</span>
+                        <span class="font-black text-slate-900">🚢 {{ $ctLatestVessel['name'] }}</span>
+                        @if(!empty($ctLatestVessel['voyage']))
+                            <span class="text-[11px] font-mono text-slate-500 block">Voyage: {{ $ctLatestVessel['voyage'] }}</span>
+                        @endif
+                    </div>
+                    @endif
+                    <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <span class="text-[10px] font-bold uppercase text-slate-400 block">
+                            {{ !empty($ctPayload['pod_is_actual']) ? 'Tiba Aktual di ' . $ctPodName : 'Estimasi Tiba di ' . $ctPodName }}
+                        </span>
+                        <span class="font-black text-emerald-700">
+                            {{ $shipment->tracking_eta_at ? $shipment->tracking_eta_at->format('d M Y, H:i') : '-' }}
+                        </span>
+                        <span class="text-[10px] text-slate-400 block">
+                            Diperbarui: {{ $shipment->tracking_last_synced_at?->timezone('Asia/Jakarta')->format('d M Y H:i') ?? '-' }} WIB
+                        </span>
+                    </div>
+                </div>
+            </div>
+
+            {{-- Kanan: Timeline Perjalanan Kontainer --}}
+            <div class="lg:col-span-5 border border-slate-200 rounded-xl bg-slate-50/60 p-4 max-h-80 overflow-y-auto">
+                <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-3">
+                    📍 Riwayat Perjalanan Kontainer
+                </h4>
+                <ol class="relative border-l-2 border-slate-200 ml-2 space-y-3">
+                    @foreach($ctEvents as $idx => $ev)
+                    @php
+                        $dotCls = $idx === 0 ? 'bg-emerald-500 ring-4 ring-emerald-100' : (!empty($ev['actual']) ? 'bg-blue-600' : 'bg-slate-300');
+                    @endphp
+                    <li class="ml-4">
+                        <span class="absolute -left-[7px] w-3 h-3 rounded-full {{ $dotCls }}"></span>
+                        <div class="text-xs font-bold text-slate-900 leading-snug">
+                            {{ $ev['name'] }}
+                            @if(empty($ev['actual']))
+                                <span class="text-[9px] font-semibold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 ml-1">Est</span>
+                            @endif
+                        </div>
+                        <div class="text-[11px] text-slate-600 mt-0.5">
+                            {{ $ev['location_name'] }}
+                            @if(!empty($ev['vessel_name']))
+                                · <span class="font-semibold text-blue-800">{{ $ev['vessel_name'] }}</span>
+                            @endif
+                        </div>
+                        <div class="text-[10px] font-mono text-slate-400 mt-0.5">{{ $ev['time_label'] }}</div>
+                    </li>
+                    @endforeach
+                </ol>
+            </div>
+        </div>
+    </div>
+    @endif
+
     @if($shipment->etaRevisions->isNotEmpty())
     <div class="bg-white rounded-xl shadow-sm border border-amber-200 overflow-hidden">
         <div class="px-6 py-4 bg-amber-50 border-b border-amber-100 flex items-center justify-between">
