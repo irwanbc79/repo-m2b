@@ -289,9 +289,133 @@
                         <span wire:loading.remove wire:target="syncCeisaStatus">🔄 Sync CEISA</span>
                         <span wire:loading wire:target="syncCeisaStatus">Menarik...</span>
                     </button>
+                    @if($shipment->ceisa_nomor_aju)
+                    <button type="button" wire:click="openCeisaDetail"
+                            class="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition shadow-xs">
+                        🔍 Detail Respon
+                    </button>
+                    @endif
                 </div>
                 @endif
             </div>
+
+            {{-- Modal Detail Respon CEISA 4.0 --}}
+            @if($showCeisaDetailModal && $shipment->ceisa_nomor_aju)
+            @php
+                $cPayload = is_array($shipment->ceisa_payload) ? $shipment->ceisa_payload : [];
+                $cResponses = (array) ($cPayload['responses'] ?? []);
+                $cStatuses = (array) ($cPayload['statuses'] ?? []);
+            @endphp
+            <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" wire:click.self="$set('showCeisaDetailModal', false)">
+                <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-3xl max-h-[86vh] flex flex-col overflow-hidden">
+                    <div class="px-5 py-4 bg-[#0F2C59] text-white flex items-center justify-between gap-3">
+                        <div>
+                            <h3 class="font-black text-sm">🛃 Detail Respon Resmi CEISA 4.0 (DJBC)</h3>
+                            <p class="text-[11px] text-blue-200 font-mono mt-0.5">Nomor Aju: {{ $shipment->ceisa_nomor_aju }}</p>
+                        </div>
+                        <button type="button" wire:click="$set('showCeisaDetailModal', false)" class="text-blue-200 hover:text-white text-xl font-bold">&times;</button>
+                    </div>
+
+                    <div class="flex-1 overflow-y-auto p-5 space-y-4 text-xs">
+                        {{-- Ringkasan Identitas Dokumen --}}
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase text-slate-400 block">Jenis Dokumen</span>
+                                <span class="font-black text-slate-900">{{ strtoupper($shipment->ceisa_doc_type ?: 'BC20/30') }}</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase text-slate-400 block">Nopen / Tgl Daftar</span>
+                                <span class="font-mono font-black text-slate-900">{{ $shipment->ceisa_nomor_daftar ?: '-' }}</span>
+                                @if(!empty($cPayload['tanggal_daftar']))
+                                    <div class="text-[10px] text-slate-500">{{ $cPayload['tanggal_daftar'] }}</div>
+                                @endif
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase text-slate-400 block">Status Terakhir</span>
+                                <span class="font-black text-emerald-700">{{ $shipment->ceisa_status ?: '-' }}</span>
+                            </div>
+                            <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                                <span class="text-[10px] font-bold uppercase text-slate-400 block">Jalur Kepabeanan</span>
+                                <span class="font-black {{ $shipment->lane_status === 'red' ? 'text-rose-600' : 'text-emerald-600' }}">
+                                    {{ $shipment->lane_status ? ('JALUR ' . strtoupper($shipment->lane_status === 'red' ? 'MERAH' : 'HIJAU')) : 'Belum Ditetapkan' }}
+                                </span>
+                            </div>
+                        </div>
+
+                        {{-- Tabel Dokumen Respon Bea Cukai --}}
+                        <div>
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">📄 Daftar Respon Resmi Bea Cukai</h4>
+                            @if(!empty($cResponses))
+                            <div class="border border-slate-200 rounded-xl overflow-hidden">
+                                <table class="w-full text-left border-collapse text-xs">
+                                    <thead>
+                                        <tr class="bg-slate-50 border-b border-slate-200 text-[10px] font-extrabold uppercase text-slate-500">
+                                            <th class="px-3 py-2">Waktu Respon</th>
+                                            <th class="px-3 py-2">Kode</th>
+                                            <th class="px-3 py-2">Nomor Respon</th>
+                                            <th class="px-3 py-2">Keterangan / Pesan</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-100">
+                                        @foreach($cResponses as $r)
+                                        <tr>
+                                            <td class="px-3 py-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">{{ $r['waktu'] ?? '-' }}</td>
+                                            <td class="px-3 py-2 font-mono font-bold text-slate-800">{{ $r['kode'] ?? '-' }}</td>
+                                            <td class="px-3 py-2 font-mono text-slate-700">{{ $r['nomor'] ?? '-' }}</td>
+                                            <td class="px-3 py-2">
+                                                <div class="font-bold text-slate-900">{{ $r['keterangan'] ?? '-' }}</div>
+                                                @if(!empty($r['pesan']))
+                                                    <div class="text-[11px] text-slate-500 mt-0.5">{{ $r['pesan'] }}</div>
+                                                @endif
+                                            </td>
+                                        </tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                            @else
+                                <p class="text-xs text-slate-400 bg-slate-50 p-4 rounded-xl text-center border border-slate-200">
+                                    Belum ada detail respon tersimpan. Klik <b>🔄 Refresh Live</b> di bawah untuk menarik respon terbaru dari Bea Cukai.
+                                </p>
+                            @endif
+                        </div>
+
+                        {{-- Kronologi Status Proses (jika ada dataStatus) --}}
+                        @if(!empty($cStatuses))
+                        <div>
+                            <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">⏱️ Kronologi Status Proses CEISA</h4>
+                            <div class="space-y-1.5">
+                                @foreach($cStatuses as $st)
+                                <div class="px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+                                    <span class="font-bold text-slate-800">{{ $st['keterangan'] ?? '-' }} <span class="text-[10px] font-mono text-slate-400">({{ $st['kode'] ?? '-' }})</span></span>
+                                    <span class="font-mono text-[11px] text-slate-500">{{ $st['waktu'] ?? '-' }}</span>
+                                </div>
+                                @endforeach
+                            </div>
+                        </div>
+                        @endif
+                    </div>
+
+                    <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div class="text-[10px] text-slate-500">
+                            Sinkron terakhir: {{ $shipment->ceisa_last_synced_at?->timezone('Asia/Jakarta')->format('d M Y H:i:s') ?? '-' }} WIB
+                        </div>
+                        <div class="flex items-center gap-2">
+                            @if(!empty($cPayload['ceisa_url']))
+                                <a href="{{ $cPayload['ceisa_url'] }}" target="_blank"
+                                   class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-bold transition">
+                                    🔗 Buka di ceisa.m2b.co.id
+                                </a>
+                            @endif
+                            <button type="button" wire:click="syncCeisaStatus" wire:loading.attr="disabled"
+                                    class="px-3 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-blue-900 text-white text-xs font-bold transition">
+                                🔄 Refresh Live dari Bea Cukai
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            @endif
 
             @if($showCeisaPicker)
             <div class="p-3 rounded-xl bg-white border border-blue-200 shadow-sm space-y-1.5">

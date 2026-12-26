@@ -129,6 +129,7 @@ class ShipmentDetail extends Component
     public string $ceisaNomorAjuInput = '';
     public array $ceisaRecentDocs = [];
     public bool $showCeisaPicker = false;
+    public bool $showCeisaDetailModal = false;
 
     public function mount($id)
     {
@@ -159,8 +160,16 @@ class ShipmentDetail extends Component
     public function loadCeisaRecentDocs(): void
     {
         abort_unless($this->canManage(), 403);
-        $this->ceisaRecentDocs = app(\App\Services\CeisaBridgeService::class)->fetchRecentDocuments();
+        $svc = strtolower((string) ($this->shipment->service_type ?? ''));
+        $docType = $svc === 'export' ? 'BC30' : ($svc === 'import' ? 'BC20' : null);
+
+        $this->ceisaRecentDocs = app(\App\Services\CeisaBridgeService::class)->fetchRecentDocuments('', $docType);
         $this->showCeisaPicker = true;
+    }
+
+    public function openCeisaDetail(): void
+    {
+        $this->showCeisaDetailModal = true;
     }
 
     public function pickCeisaNomorAju(string $nomorAju): void

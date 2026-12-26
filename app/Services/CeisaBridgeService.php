@@ -41,9 +41,9 @@ class CeisaBridgeService
     }
 
     /**
-     * Ambil daftar dokumen terbaru dari ceisa.m2b.co.id agar staf bisa memilih Nomor Aju 1-klik.
+     * Ambil daftar dokumen terbaru dari ceisa.m2b.co.id (difilter sesuai jenis BC20 Impor / BC30 Ekspor).
      */
-    public function fetchRecentDocuments(string $search = ''): array
+    public function fetchRecentDocuments(string $search = '', ?string $docType = null): array
     {
         if (!$this->isConfigured()) {
             return [];
@@ -59,7 +59,8 @@ class CeisaBridgeService
                     'Accept'              => 'application/json',
                 ])
                 ->get("{$baseUrl}/api/bridge/documents", array_filter([
-                    'q' => trim($search) ?: null,
+                    'q'        => trim($search) ?: null,
+                    'doc_type' => $docType ? strtoupper($docType) : null,
                 ]));
 
             if (!$resp->successful()) {
