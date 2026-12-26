@@ -250,15 +250,42 @@ class PanvayaTrackingService
             }
         }
 
-        // Susun titik peta unik berdasarkan urutan lokasi yang memiliki koordinat
+        // Susun titik peta unik berdasarkan urutan lokasi (dengan fallback koordinat hub Asia bila API kosong)
+        $hubFallback = [
+            'SINGAPORE'        => [1.2644, 103.8220],
+            'PORT KLANG'       => [2.9999, 101.3928],
+            'TANJUNG PELEPAS'  => [1.3624, 103.5480],
+            'BELAWAN'          => [3.7840, 98.6920],
+            'TANJUNG PRIOK'    => [-6.1045, 106.8806],
+            'JAKARTA'          => [-6.1045, 106.8806],
+            'SURABAYA'         => [-7.2022, 112.7294],
+            'HONG KONG'        => [22.3372, 114.1246],
+            'SHANGHAI'         => [31.3833, 121.5167],
+            'NINGBO'           => [29.9333, 121.8500],
+            'SHENZHEN'         => [22.4760, 113.8860],
+            'SHEKOU'           => [22.4760, 113.8860],
+            'BUSAN'            => [35.1028, 129.0403],
+        ];
         $mapPoints = [];
         foreach ($locationsById as $loc) {
-            if ($loc['lat'] !== null && $loc['lng'] !== null) {
+            $lat = $loc['lat'];
+            $lng = $loc['lng'];
+            if ($lat === null || $lng === null) {
+                $upperName = strtoupper((string) ($loc['name'] ?? ''));
+                foreach ($hubFallback as $kw => [$fLat, $fLng]) {
+                    if (str_contains($upperName, $kw)) {
+                        $lat = $fLat;
+                        $lng = $fLng;
+                        break;
+                    }
+                }
+            }
+            if ($lat !== null && $lng !== null) {
                 $mapPoints[] = [
                     'name'   => $loc['name'],
                     'locode' => $loc['locode'],
-                    'lat'    => $loc['lat'],
-                    'lng'    => $loc['lng'],
+                    'lat'    => $lat,
+                    'lng'    => $lng,
                     'role'   => $loc['id'] === ($polLoc['id'] ?? null) ? 'POL' : ($loc['id'] === ($podLoc['id'] ?? null) ? 'POD' : 'TS'),
                 ];
             }

@@ -78,7 +78,7 @@ class PanvayaTrackingTest extends TestCase
         $this->assertSame('197W', $ship->tracking_voyage_no);
         $this->assertNotNull($ship->tracking_discharged_at);
         $this->assertStringContainsString('DISCHARGED', $ship->tracking_status);
-        $this->assertCount(2, $ship->tracking_payload['map_points']);
+        $this->assertCount(3, $ship->tracking_payload['map_points']);
         $this->assertCount(2, $ship->tracking_payload['events']);
     }
 }

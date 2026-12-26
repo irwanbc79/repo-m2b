@@ -658,7 +658,8 @@
                                             .bindPopup('<b>' + p.role + '</b>: ' + p.name + (p.locode ? ' (' + p.locode + ')' : ''))
                                             .addTo(map);
                                     });
-                                    map.fitBounds(latlngs, { padding: [30, 30] });
+                                    map.fitBounds(latlngs, { padding: [32, 32] });
+                                    setTimeout(() => map.invalidateSize(), 250);
                                 };
                                 if (!document.getElementById('leaflet-css-cdn')) {
                                     const link = document.createElement('link');
@@ -680,8 +681,9 @@
                             }
                          }"
                          x-init="initMap()"
-                         class="rounded-xl overflow-hidden border border-slate-200 bg-slate-50">
-                        <div x-ref="mapBox" class="w-full h-56 z-0"></div>
+                         class="rounded-xl overflow-hidden border border-slate-200 bg-slate-100"
+                         style="min-height: 240px;">
+                        <div x-ref="mapBox" style="width: 100%; height: 240px; position: relative; z-index: 1;"></div>
                     </div>
                     @endif
 
