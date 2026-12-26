@@ -24,7 +24,7 @@
     <div class="min-h-screen flex" x-data="{ sidebarOpen: false }">
         
         {{-- SIDEBAR --}}
-        <aside class="fixed inset-y-0 left-0 z-50 w-64 bg-m2b-primary text-white transition-transform duration-300 lg:translate-x-0 lg:static lg:inset-0 flex flex-col shrink-0"
+        <aside class="fixed inset-y-0 left-0 z-50 w-64 h-screen bg-m2b-primary text-white transition-transform duration-300 lg:translate-x-0 lg:sticky lg:top-0 lg:h-screen flex flex-col shrink-0"
                :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full'">
             
             <div class="flex flex-col items-center justify-center h-24 border-b border-blue-900 bg-m2b-primary shadow-lg shrink-0">
