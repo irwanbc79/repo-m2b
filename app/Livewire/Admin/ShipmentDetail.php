@@ -125,6 +125,11 @@ class ShipmentDetail extends Component
         );
     }
 
+    // ===== CEISA 4.0 H2H Bridge =====
+    public string $ceisaNomorAjuInput = '';
+    public array $ceisaRecentDocs = [];
+    public bool $showCeisaPicker = false;
+
     public function mount($id)
     {
         abort_unless($this->canAccess(), 403, 'Anda tidak memiliki akses ke detail pengiriman.');
@@ -139,6 +144,8 @@ class ShipmentDetail extends Component
             'etaRevisions.sourceDocument',
         ])->findOrFail($id);
 
+        $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+
         // Bangun checklist dokumen sekali (aditif; aman bila tabel belum ada).
         try {
             if (\App\Models\DocumentRequirement::where('shipment_id', $this->shipment->id)->doesntExist()) {
@@ -146,6 +153,38 @@ class ShipmentDetail extends Component
             }
         } catch (\Throwable $e) {
             \Log::warning('buildForShipment gagal: ' . $e->getMessage());
+        }
+    }
+
+    public function loadCeisaRecentDocs(): void
+    {
+        abort_unless($this->canManage(), 403);
+        $this->ceisaRecentDocs = app(\App\Services\CeisaBridgeService::class)->fetchRecentDocuments();
+        $this->showCeisaPicker = true;
+    }
+
+    public function pickCeisaNomorAju(string $nomorAju): void
+    {
+        $this->ceisaNomorAjuInput = $nomorAju;
+        $this->showCeisaPicker = false;
+        $this->syncCeisaStatus();
+    }
+
+    public function syncCeisaStatus(): void
+    {
+        abort_unless($this->canManage(), 403);
+        $result = app(\App\Services\CeisaBridgeService::class)->pullByNomorAju(
+            $this->shipment,
+            $this->ceisaNomorAjuInput,
+            true
+        );
+
+        if ($result['ok']) {
+            $this->shipment->refresh();
+            $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+            session()->flash('message', '✅ ' . $result['message']);
+        } else {
+            session()->flash('error', '⚠️ ' . $result['message']);
         }
     }
 

@@ -23,6 +23,10 @@ Route::get('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'verify']);
 Route::post('/webhooks/whatsapp', [WhatsAppWebhookController::class, 'handle'])
     ->middleware('throttle:300,1');
 
+// ── Jembatan CEISA 4.0 H2H (push status otomatis dari ceisa.m2b.co.id) ─────
+Route::post('/webhooks/ceisa-bridge', [\App\Http\Controllers\Api\CeisaBridgeWebhookController::class, 'handle'])
+    ->middleware('throttle:300,1');
+
 // ── Peristiwa pengiriman email (dari Kirim Email) ──────────────────────────
 // Token di path karena API mereka tidak bisa mengirim custom header.
 Route::post('/webhooks/kirimemail/{token}', [KirimEmailWebhookController::class, 'store'])

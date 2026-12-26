@@ -62,6 +62,27 @@
 @endphp
 
 <div class="space-y-6">
+    @if($shipment->ceisa_nomor_aju)
+    <div class="rounded-xl bg-gradient-to-r from-[#0F2C59] to-blue-900 text-white p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+        <div class="space-y-0.5">
+            <div class="text-[10px] font-bold uppercase tracking-widest text-blue-200">🛃 Status Kepabeanan Live (CEISA 4.0 DJBC)</div>
+            <div class="text-sm font-black flex flex-wrap items-center gap-2">
+                <span>{{ strtoupper($shipment->ceisa_doc_type ?: 'Dokumen Pabean') }}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs">{{ $shipment->ceisa_status ?: 'Terdaftar' }}</span>
+                @if($shipment->lane_status)
+                    <span class="px-2 py-0.5 rounded-full text-xs font-extrabold {{ $shipment->lane_status === 'red' ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-white' }}">
+                        Jalur {{ $shipment->lane_status === 'red' ? 'Merah' : 'Hijau' }}
+                    </span>
+                @endif
+            </div>
+        </div>
+        <div class="text-right text-xs font-mono text-blue-100">
+            <div>Nopen: <b>{{ $shipment->ceisa_nomor_daftar ?: '-' }}</b></div>
+            <div class="text-[10px] text-blue-300">Aju: {{ $shipment->ceisa_nomor_aju }}</div>
+        </div>
+    </div>
+    @endif
+
     {{-- Header --}}
     <div class="flex items-center gap-2 text-sm text-gray-500">
         <a href="{{ route('customer.shipments.index') }}" class="hover:text-m2b-primary transition">Shipments</a>

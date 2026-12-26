@@ -278,6 +278,67 @@
                 @endif
             </div>
 
+            {{-- 🛃 Jembatan CEISA 4.0 H2H (ceisa.m2b.co.id <-> portal.m2b.co.id) --}}
+            <div class="mt-3 p-3.5 rounded-xl bg-white border border-blue-200/80 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-black text-[#0F2C59]">🛃 Integrasi CEISA 4.0 (Live H2H)</span>
+                        @if($shipment->ceisa_status)
+                            <span class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
+                                {{ strtoupper($shipment->ceisa_doc_type ?: 'PIB/PEB') }} · {{ $shipment->ceisa_status }}
+                            </span>
+                        @endif
+                        @if($shipment->ceisa_nomor_daftar)
+                            <span class="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                                Nopen: {{ $shipment->ceisa_nomor_daftar }}
+                            </span>
+                        @endif
+                        @if($shipment->ceisa_last_synced_at)
+                            <span class="text-[10px] text-slate-400">
+                                Sync: {{ $shipment->ceisa_last_synced_at->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB
+                            </span>
+                        @endif
+                    </div>
+
+                    @if($this->canManage())
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <input type="text" wire:model="ceisaNomorAjuInput" placeholder="Nomor Aju 26 digit..."
+                               class="text-xs font-mono border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:bg-white w-56">
+                        <button type="button" wire:click="syncCeisaStatus" wire:loading.attr="disabled"
+                                class="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-blue-900 text-white transition">
+                            <span wire:loading.remove wire:target="syncCeisaStatus">🔄 Sync CEISA</span>
+                            <span wire:loading wire:target="syncCeisaStatus">Menarik...</span>
+                        </button>
+                        <button type="button" wire:click="loadCeisaRecentDocs" wire:loading.attr="disabled"
+                                class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 transition">
+                            📋 Pilih Dokumen
+                        </button>
+                    </div>
+                    @endif
+                </div>
+
+                @if($showCeisaPicker)
+                <div class="p-2.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
+                    <div class="flex items-center justify-between text-[11px] font-bold text-slate-600">
+                        <span>Dokumen Terbaru di ceisa.m2b.co.id</span>
+                        <button type="button" wire:click="$set('showCeisaPicker', false)" class="text-slate-400 hover:text-slate-700">✕</button>
+                    </div>
+                    @forelse($ceisaRecentDocs as $cd)
+                        <button type="button" wire:click="pickCeisaNomorAju('{{ $cd['nomor_aju'] }}')"
+                                class="w-full text-left px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 flex items-center justify-between gap-2 text-xs transition">
+                            <span class="font-mono font-bold text-slate-800">{{ $cd['nomor_aju'] }}</span>
+                            <span class="text-[10px] text-slate-500">
+                                {{ $cd['doc_type'] ?? 'BC' }} · Nopen: {{ $cd['nomor_daftar'] ?? '-' }} · <b>{{ $cd['status'] ?? '-' }}</b>
+                                @if(!empty($cd['jalur'])) · Jalur {{ strtoupper($cd['jalur']) }} @endif
+                            </span>
+                        </button>
+                    @empty
+                        <p class="text-[11px] text-slate-400 py-2 text-center">Belum ada dokumen ditemukan di ceisa.m2b.co.id.</p>
+                    @endforelse
+                </div>
+                @endif
+            </div>
+
             @if($this->linkedShipments->isNotEmpty())
                 <div class="mt-3 grid grid-cols-1 md:grid-cols-2 gap-2.5">
                     @foreach($this->linkedShipments as $linked)

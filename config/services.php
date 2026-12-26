@@ -105,4 +105,10 @@ return [
         'base_url' => env('APICOID_BASE_URL', 'https://use.api.co.id'),
     ],
 
+    // Jembatan API dua arah Portal M2B <-> ceisa.m2b.co.id (CEISA 4.0 H2H)
+    'ceisa_bridge' => [
+        'base_url' => env('CEISA_BRIDGE_URL', 'https://ceisa.m2b.co.id'),
+        'secret'   => env('CEISA_BRIDGE_SECRET'),
+    ],
+
 ];
