@@ -80,5 +80,55 @@ class PanvayaTrackingTest extends TestCase
         $this->assertStringContainsString('DISCHARGED', $ship->tracking_status);
         $this->assertCount(3, $ship->tracking_payload['map_points']);
         $this->assertCount(2, $ship->tracking_payload['events']);
+        $this->assertSame('discharged', $ship->tracking_payload['_alert']['kind'] ?? null);
+    }
+
+    public function test_panvaya_guardrails_block_duplicates_mismatched_container_cooldown_and_completed(): void
+    {
+        $cust = Customer::create(['company_name' => 'PT Uji Guardrail', 'customer_code' => 'GRD-01']);
+        Shipment::create([
+            'customer_id'           => $cust->id,
+            'awb_number'            => 'IMP-OWNER-001',
+            'shipment_type'         => 'sea',
+            'service_type'          => 'import',
+            'status'                => 'in_progress',
+            'origin'                => 'Shekou',
+            'destination'           => 'Belawan',
+            'tracking_container_no' => 'TEXU0023788',
+        ]);
+
+        $other = Shipment::create([
+            'customer_id'   => $cust->id,
+            'awb_number'    => 'IMP-OTHER-002',
+            'shipment_type' => 'sea',
+            'service_type'  => 'import',
+            'status'        => 'in_progress',
+            'origin'        => 'Shanghai',
+            'destination'   => 'Belawan',
+            'notes'         => 'Container: MSKU1234567',
+        ]);
+
+        $svc = app(PanvayaTrackingService::class);
+
+        // 1. Duplikat kontainer dari shipment lain -> ditolak
+        $dup = $svc->validateBeforeTrack($other, 'TEXU0023788', false);
+        $this->assertFalse($dup['ok']);
+        $this->assertStringContainsString('IMP-OWNER-001', $dup['message']);
+
+        // 2. Kontainer tidak cocok dengan catatan shipment -> ditolak untuk staf biasa
+        $mismatch = $svc->validateBeforeTrack($other, 'OOLU9999999', false);
+        $this->assertFalse($mismatch['ok']);
+        $this->assertStringContainsString('MSKU1234567', $mismatch['message']);
+
+        // 3. Cooldown 6 jam aktif -> ditolak untuk staf biasa, boleh untuk Admin/Direktur
+        $other->update(['tracking_last_synced_at' => now()->subHour()]);
+        $cool = $svc->validateBeforeTrack($other, 'MSKU1234567', false);
+        $this->assertFalse($cool['ok']);
+        $this->assertTrue($svc->validateBeforeTrack($other, 'MSKU1234567', true)['ok']);
+
+        // 4. Shipment completed -> selalu ditolak (auto-stop)
+        $other->update(['status' => 'completed']);
+        $done = $svc->validateBeforeTrack($other, 'MSKU1234567', true);
+        $this->assertFalse($done['ok']);
     }
 }

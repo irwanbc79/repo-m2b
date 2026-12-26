@@ -582,6 +582,12 @@
             $tDischarged = $shipment->tracking_discharged_at;
             $tFreeTimeDays = 7;
             $tDemurrageDay = $tDischarged ? max(1, (int) $tDischarged->copy()->startOfDay()->diffInDays(now()->startOfDay()) + 1) : null;
+            $tIsCompleted = in_array(strtolower((string) ($shipment->status ?? '')), ['completed', 'cancel', 'cancelled'], true)
+                || strtolower((string) ($tPayload['status'] ?? '')) === 'delivered';
+            $tIsPrivileged = $this->isTrackingPrivileged();
+            $tLocked = !empty($shipment->tracking_container_no) && !$trackingUnlocked;
+            $tCooldownActive = !$tIsPrivileged && $shipment->tracking_last_synced_at && $shipment->tracking_last_synced_at->gt(now()->subHours(6));
+            $tMonthlyUsed = $this->panvayaMonthlyUsage;
         @endphp
         <div class="px-6 py-4 bg-white border-b border-slate-200 space-y-4">
             {{-- Header & Kontrol Lacak Live --}}
@@ -610,24 +616,49 @@
                             ⏱️ Free Time Demurrage: Hari ke-{{ $tDemurrageDay }} / {{ $tFreeTimeDays }}
                         </span>
                     @endif
+                    <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200" title="Pemakaian kredit API Panvaya bulan ini">
+                        Kuota Bulan Ini: <b>{{ $tMonthlyUsed }}</b>/100
+                    </span>
                 </div>
 
                 @if($this->canManage())
                 <div class="flex flex-wrap items-center gap-1.5">
                     <input type="text" wire:model="trackingContainerInput" placeholder="No. Kontainer (mis. TEXU0023788)"
-                           class="text-xs font-mono uppercase border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:bg-white w-48">
+                           @disabled($tLocked || $tIsCompleted)
+                           class="text-xs font-mono uppercase border border-slate-300 rounded-lg px-2.5 py-1.5 {{ ($tLocked || $tIsCompleted) ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:bg-white' }} w-48">
                     <select wire:model="trackingScacInput"
-                            class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-slate-50 focus:bg-white">
+                            @disabled($tLocked || $tIsCompleted)
+                            class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 {{ ($tLocked || $tIsCompleted) ? 'bg-slate-100 text-slate-500 cursor-not-allowed' : 'bg-slate-50 focus:bg-white' }}">
                         <option value="">-- Pilih Pelayaran --</option>
                         @foreach($this->panvayaCarriers as $scacCode => $scacLabel)
                             <option value="{{ $scacCode }}">{{ $scacLabel }}</option>
                         @endforeach
                     </select>
-                    <button type="button" wire:click="syncContainerTracking" wire:loading.attr="disabled"
-                            class="text-xs font-bold px-3.5 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-blue-900 text-white transition shadow-xs">
-                        <span wire:loading.remove wire:target="syncContainerTracking">🚢 Lacak Live</span>
-                        <span wire:loading wire:target="syncContainerTracking">Melacak...</span>
-                    </button>
+                    @if($tLocked && $tIsPrivileged && !$tIsCompleted)
+                        <button type="button" wire:click="unlockTrackingContainer"
+                                title="Khusus Admin/Direktur: buka kunci untuk mengganti nomor kontainer"
+                                class="text-xs font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 transition">
+                            🔓 Ganti
+                        </button>
+                    @endif
+                    @if($tIsCompleted)
+                        <span class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200">
+                            🔒 Selesai (Hemat Kredit)
+                        </span>
+                    @elseif($tCooldownActive)
+                        <span class="text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-200" title="Jeda minimal 6 jam per shipment untuk menghemat kredit">
+                            ⏳ Cooldown 6 Jam
+                        </span>
+                    @else
+                        <button type="button"
+                                wire:click="syncContainerTracking"
+                                wire:confirm="Lacak kontainer {{ strtoupper($trackingContainerInput ?: 'ini') }} untuk Shipment #{{ $shipment->awb_number }}? (Memakai 1 kredit Panvaya)"
+                                wire:loading.attr="disabled"
+                                class="text-xs font-bold px-3.5 py-1.5 rounded-lg bg-[#0F2C59] hover:bg-blue-900 text-white transition shadow-xs">
+                            <span wire:loading.remove wire:target="syncContainerTracking">🚢 Lacak Live</span>
+                            <span wire:loading wire:target="syncContainerTracking">Melacak...</span>
+                        </button>
+                    @endif
                 </div>
                 @endif
             </div>

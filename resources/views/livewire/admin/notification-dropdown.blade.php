@@ -89,6 +89,24 @@
                 </button>
                 @endforeach
 
+                {{-- -0.5. KAPAL TIBA / KONTAINER BONGKAR --}}
+                @foreach($vesselArrivals as $va)
+                <button type="button" wire:click="openVesselNotification({{ $va['shipment_id'] }})"
+                        class="w-full text-left block p-3 hover:bg-teal-50 border-b border-gray-50 transition group">
+                    <div class="flex gap-3">
+                        <div class="{{ ($va['kind'] ?? '') === 'discharged' ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700' }} p-2 rounded-full h-8 w-8 flex items-center justify-center shrink-0 text-sm">
+                            {{ ($va['kind'] ?? '') === 'discharged' ? '🚢' : '⚓' }}
+                        </div>
+                        <div class="min-w-0">
+                            <p class="text-xs font-bold text-gray-800">{{ $va['title'] }}</p>
+                            <p class="text-[10px] text-gray-600 truncate">#{{ $va['awb_number'] }} · {{ $va['customer'] }}</p>
+                            <p class="text-[10px] text-teal-700 mt-0.5 truncate">{{ $va['detail'] }}</p>
+                            <p class="text-[9px] text-teal-600 mt-1 font-bold">{{ $va['created_at'] }}</p>
+                        </div>
+                    </div>
+                </button>
+                @endforeach
+
                 {{-- 0. MORA LEAD BARU --}}
                 @foreach($moraLeads as $lead)
                 <a href="{{ route('admin.mora-leads') }}" class="block p-3 hover:bg-orange-50 border-b border-gray-50 transition group">

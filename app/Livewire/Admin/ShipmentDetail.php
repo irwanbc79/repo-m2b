@@ -135,6 +135,7 @@ class ShipmentDetail extends Component
     // ===== Panvaya Live Container & Vessel Tracking =====
     public string $trackingContainerInput = '';
     public string $trackingScacInput = '';
+    public bool $trackingUnlocked = false;
 
     public function mount($id)
     {
@@ -242,23 +243,45 @@ class ShipmentDetail extends Component
         }
     }
 
+    public function isTrackingPrivileged(): bool
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return false;
+        }
+        return $user->hasAnyRole(['super_admin', 'admin', 'director']);
+    }
+
+    public function unlockTrackingContainer(): void
+    {
+        abort_unless($this->isTrackingPrivileged(), 403);
+        $this->trackingUnlocked = true;
+    }
+
     public function syncContainerTracking(): void
     {
         abort_unless($this->canManage(), 403);
         $res = app(\App\Services\PanvayaTrackingService::class)->trackOceanContainer(
             $this->shipment,
             $this->trackingContainerInput,
-            $this->trackingScacInput
+            $this->trackingScacInput,
+            $this->isTrackingPrivileged()
         );
 
         if ($res['ok']) {
             $this->shipment->refresh();
             $this->trackingContainerInput = (string) ($this->shipment->tracking_container_no ?? $this->trackingContainerInput);
             $this->trackingScacInput = (string) ($this->shipment->tracking_carrier_scac ?? $this->trackingScacInput);
+            $this->trackingUnlocked = false;
             session()->flash('message', '🚢 ' . $res['message']);
         } else {
-            session()->flash('warning', '⚠️ ' . $res['message']);
+            session()->flash('warning', '⛔ ' . $res['message']);
         }
+    }
+
+    public function getPanvayaMonthlyUsageProperty(): int
+    {
+        return \App\Services\PanvayaTrackingService::monthlyUsageCount();
     }
 
     public function getPanvayaCarriersProperty(): array

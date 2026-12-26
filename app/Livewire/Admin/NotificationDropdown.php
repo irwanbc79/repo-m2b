@@ -13,6 +13,7 @@ use Carbon\Carbon;
 class NotificationDropdown extends Component
 {
     public $ceisaUpdates           = [];
+    public $vesselArrivals         = [];
     public $moraLeads              = [];
     public $newBookings            = [];
     public $newCustomers           = [];
@@ -38,6 +39,25 @@ class NotificationDropdown extends Component
                     $readBy[] = $userId;
                     $payload['_change']['read_by'] = $readBy;
                     $shipment->update(['ceisa_payload' => $payload]);
+                }
+            }
+        }
+
+        return redirect()->route('admin.shipments.show', $shipmentId);
+    }
+
+    public function openVesselNotification(int $shipmentId)
+    {
+        $userId = auth()->id();
+        $shipment = Shipment::find($shipmentId);
+        if ($shipment && $userId) {
+            $payload = is_array($shipment->tracking_payload) ? $shipment->tracking_payload : [];
+            if (!empty($payload['_alert'])) {
+                $readBy = (array) ($payload['_alert']['read_by'] ?? []);
+                if (!in_array($userId, $readBy, true)) {
+                    $readBy[] = $userId;
+                    $payload['_alert']['read_by'] = $readBy;
+                    $shipment->update(['tracking_payload' => $payload]);
                 }
             }
         }
@@ -92,6 +112,48 @@ class NotificationDropdown extends Component
             $this->ceisaUpdates = [];
         }
 
+        // -0.5. Notifikasi Kapal Tiba / Kontainer Bongkar (< 48 jam, belum dibaca user ini)
+        $this->vesselArrivals = [];
+        try {
+            $userId = auth()->id();
+            $cutoff = Carbon::now()->subHours(48);
+            $shipCandidates = Shipment::with('customer:id,company_name')
+                ->whereNotNull('tracking_container_no')
+                ->where('tracking_last_synced_at', '>=', $cutoff)
+                ->orderByDesc('tracking_last_synced_at')
+                ->take(15)
+                ->get();
+
+            foreach ($shipCandidates as $s) {
+                $alert = is_array($s->tracking_payload) ? ($s->tracking_payload['_alert'] ?? null) : null;
+                if (!is_array($alert) || empty($alert['created_at'])) {
+                    continue;
+                }
+                $createdAt = Carbon::parse($alert['created_at']);
+                if ($createdAt->lt($cutoff)) {
+                    continue;
+                }
+                $readBy = (array) ($alert['read_by'] ?? []);
+                if ($userId && in_array($userId, $readBy, true)) {
+                    continue;
+                }
+                $this->vesselArrivals[] = [
+                    'shipment_id' => $s->id,
+                    'awb_number'  => $s->awb_number,
+                    'customer'    => $s->customer?->company_name ?? '-',
+                    'kind'        => $alert['kind'] ?? 'arrived',
+                    'title'       => $alert['title'] ?? 'Update Kapal',
+                    'detail'      => $alert['detail'] ?? ($s->tracking_status ?: '-'),
+                    'created_at'  => $createdAt->diffForHumans(),
+                ];
+                if (count($this->vesselArrivals) >= 5) {
+                    break;
+                }
+            }
+        } catch (\Throwable $e) {
+            $this->vesselArrivals = [];
+        }
+
         // 0. MORA Lead baru (unread, max 5)
         $this->moraLeads = MoraLeadNotification::whereNull('read_at')
             ->latest()->take(5)->get();
@@ -143,6 +205,7 @@ class NotificationDropdown extends Component
         }
 
         $this->totalNotif = count($this->ceisaUpdates)
+            + count($this->vesselArrivals)
             + count($this->moraLeads)
             + count($this->newBookings)
             + count($this->newCustomers)

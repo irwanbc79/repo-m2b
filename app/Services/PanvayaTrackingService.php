@@ -95,11 +95,121 @@ class PanvayaTrackingService
     }
 
     /**
+     * Ambil semua nomor kontainer ISO yang tercatat pada shipment (notes, container_number, do_containers).
+     *
+     * @return array<int, string>
+     */
+    public static function extractKnownContainersFromShipment(Shipment $shipment): array
+    {
+        $haystack = strtoupper(implode(' ', array_filter([
+            (string) ($shipment->tracking_container_no ?? ''),
+            (string) ($shipment->container_number ?? ''),
+            (string) ($shipment->notes ?? ''),
+            is_array($shipment->do_containers) ? json_encode($shipment->do_containers) : '',
+        ])));
+
+        if (preg_match_all('/\b([A-Z]{4}\d{7})\b/', $haystack, $matches)) {
+            return array_values(array_unique($matches[1]));
+        }
+
+        return [];
+    }
+
+    /**
+     * Hitung pemakaian kredit API Panvaya bulan berjalan (berdasarkan ActivityLog).
+     */
+    public static function monthlyUsageCount(): int
+    {
+        try {
+            return ActivityLog::where('action', 'CONTAINER_TRACKING_API')
+                ->where('created_at', '>=', now()->startOfMonth())
+                ->count();
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    /**
+     * 5 lapis validasi SEBELUM memanggil Panvaya API (0 kredit terpakai bila ditolak).
+     *
+     * @return array{ok: bool, message?: string}
+     */
+    public function validateBeforeTrack(Shipment $shipment, string $cleanContainer, bool $isPrivileged = false): array
+    {
+        // 1. Auto-Stop untuk shipment yang sudah selesai / dibatalkan / kontainer sudah delivered
+        $shipStatus = strtolower((string) ($shipment->status ?? ''));
+        if (in_array($shipStatus, ['completed', 'cancel', 'cancelled'], true)) {
+            return [
+                'ok'      => false,
+                'message' => 'Shipment ini sudah selesai/dibatalkan — tracking live dikunci untuk menghemat kredit.',
+            ];
+        }
+        if (strtolower((string) data_get($shipment->tracking_payload, 'status', '')) === 'delivered') {
+            return [
+                'ok'      => false,
+                'message' => 'Kontainer ini sudah berstatus DELIVERED — tidak perlu melacak ulang.',
+            ];
+        }
+
+        // 2. Anti-Duplikat: kontainer tidak boleh tertaut di shipment lain
+        $duplicate = Shipment::where('tracking_container_no', $cleanContainer)
+            ->where('id', '!=', $shipment->id)
+            ->first(['id', 'awb_number']);
+
+        if ($duplicate) {
+            $ref = $duplicate->awb_number ?: ('#' . $duplicate->id);
+            return [
+                'ok'      => false,
+                'message' => "Kontainer {$cleanContainer} sudah tertaut pada Shipment {$ref}. Tidak boleh dipakai di 2 shipment berbeda.",
+            ];
+        }
+
+        // 3. Kunci kecocokan dengan kontainer tercatat di shipment (staf biasa wajib cocok; Admin/Direktur boleh override)
+        if (!$isPrivileged) {
+            $known = self::extractKnownContainersFromShipment($shipment);
+            if (!empty($known) && !in_array($cleanContainer, $known, true)) {
+                return [
+                    'ok'      => false,
+                    'message' => "Kontainer {$cleanContainer} tidak cocok dengan catatan shipment ini (tercatat: " . implode(', ', $known) . '). Perbarui catatan shipment dulu atau minta izin Admin/Direktur.',
+                ];
+            }
+            if (!empty($shipment->tracking_container_no) && strtoupper($shipment->tracking_container_no) !== $cleanContainer) {
+                return [
+                    'ok'      => false,
+                    'message' => "Shipment ini sudah terkunci pada kontainer {$shipment->tracking_container_no}. Hanya Admin/Direktur yang dapat menggantinya.",
+                ];
+            }
+        }
+
+        // 4. Cooldown anti-spam 6 jam per shipment (staf biasa wajib tunggu; Admin/Direktur boleh refresh manual)
+        if (!$isPrivileged && $shipment->tracking_last_synced_at && $shipment->tracking_last_synced_at->gt(now()->subHours(6))) {
+            $nextAt = $shipment->tracking_last_synced_at->copy()->addHours(6);
+            $waitMin = max(1, (int) now()->diffInMinutes($nextAt, false));
+            $waitLabel = $waitMin >= 60 ? (ceil($waitMin / 60) . ' jam') : ($waitMin . ' menit');
+            return [
+                'ok'      => false,
+                'message' => "Baru saja disinkronkan. Tunggu ~{$waitLabel} lagi untuk menghemat kredit Panvaya.",
+            ];
+        }
+
+        // 5. Hard-cap pengaman kuota bulanan (95 / 100 kredit untuk staf biasa)
+        $monthlyLimit = (int) config('services.panvaya.monthly_soft_cap', 95);
+        if (!$isPrivileged && self::monthlyUsageCount() >= $monthlyLimit) {
+            return [
+                'ok'      => false,
+                'message' => "Kuota aman bulanan Panvaya sudah mencapai {$monthlyLimit} kredit. Hubungi Admin/Direktur untuk override.",
+            ];
+        }
+
+        return ['ok' => true];
+    }
+
+    /**
      * Panggil Panvaya Ocean Container Tracking API & simpan hasilnya ke Shipment.
      *
      * @return array{ok: bool, message: string, data?: array}
      */
-    public function trackOceanContainer(Shipment $shipment, string $containerNo, string $scac): array
+    public function trackOceanContainer(Shipment $shipment, string $containerNo, string $scac, bool $isPrivileged = false): array
     {
         $cleanContainer = preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($containerNo)));
         $cleanScac = preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($scac)));
@@ -110,6 +220,12 @@ class PanvayaTrackingService
         if ($cleanScac === '') {
             return ['ok' => false, 'message' => 'Pilih pelayaran (SCAC) terlebih dahulu.'];
         }
+
+        $guard = $this->validateBeforeTrack($shipment, $cleanContainer, $isPrivileged);
+        if (!$guard['ok']) {
+            return ['ok' => false, 'message' => $guard['message'] ?? 'Tracking diblokir oleh aturan kontrol kredit.'];
+        }
+
         if (!$this->isConfigured()) {
             return ['ok' => false, 'message' => 'PANVAYA_API_KEY belum terpasang di server (.env).'];
         }
@@ -136,6 +252,16 @@ class PanvayaTrackingService
             $data = (array) $resp->json('data', []);
             if (empty($data)) {
                 return ['ok' => false, 'message' => "Data tracking untuk {$cleanContainer} ({$cleanScac}) belum tersedia dari pelayaran."];
+            }
+
+            try {
+                ActivityLog::record(
+                    'Shipment',
+                    'CONTAINER_TRACKING_API',
+                    $shipment->awb_number ?: ('#' . $shipment->id),
+                    "Panvaya API 1 kredit: {$cleanContainer} ({$cleanScac})"
+                );
+            } catch (\Throwable) {
             }
 
             $normalized = $this->applyTrackingData($shipment, $data);
@@ -334,8 +460,36 @@ class PanvayaTrackingService
             'latest_event'    => $latestEvent,
         ];
 
-        $oldEventCount = count((array) data_get($shipment->tracking_payload, 'events', []));
+        $oldPayload = is_array($shipment->tracking_payload) ? $shipment->tracking_payload : [];
         $oldDischarged = $shipment->tracking_discharged_at;
+        $oldPodActual = (bool) ($oldPayload['pod_is_actual'] ?? false);
+        $newPodActual = (bool) $normalized['pod_is_actual'];
+
+        // Deteksi event penting untuk Lonceng Admin + Web Push iPhone + Telegram
+        $alertKind = null;
+        if ($dischargedAt && !$oldDischarged) {
+            $alertKind = 'discharged';
+        } elseif ($newPodActual && !$oldPodActual) {
+            $alertKind = 'arrived';
+        }
+
+        if ($alertKind !== null) {
+            $podLabel = $podLoc['name'] ?? ($shipment->destination ?: 'POD');
+            $vesselLabel = $latestVessel['name'] ?? '-';
+            $normalized['_alert'] = [
+                'kind'        => $alertKind,
+                'title'       => $alertKind === 'discharged'
+                    ? "Kontainer Bongkar: {$containerNo}"
+                    : "Kapal Tiba di {$podLabel}: {$vesselLabel}",
+                'detail'      => $alertKind === 'discharged'
+                    ? "Dibongkar di {$podLabel} · Free Time Demurrage dimulai"
+                    : "Kontainer {$containerNo} tiba bersama {$vesselLabel} di {$podLabel}",
+                'created_at'  => now()->toIso8601String(),
+                'read_by'     => [],
+            ];
+        } elseif (!empty($oldPayload['_alert'])) {
+            $normalized['_alert'] = $oldPayload['_alert'];
+        }
 
         $shipment->update([
             'tracking_container_no'   => $containerNo ?: $shipment->tracking_container_no,
@@ -361,16 +515,19 @@ class PanvayaTrackingService
         } catch (\Throwable) {
         }
 
-        // Kirim Web Push + Telegram hanya jika baru saja dibongkar di POD (bukan sync ulang yang sama)
-        if ($dischargedAt && !$oldDischarged && $oldEventCount > 0) {
+        // Kirim Web Push iPhone + Telegram otomatis saat kapal tiba / kontainer bongkar di POD
+        if ($alertKind !== null) {
             try {
-                $title = "🚢 Kontainer Bongkar: {$containerNo}";
-                $body = "#{$shipment->awb_number} ({$shipment->customer?->company_name}) sudah bongkar di " . ($podLoc['name'] ?? 'POD') . " — Free Time Demurrage dimulai.";
+                $podLabel = $podLoc['name'] ?? 'POD';
+                $title = $alertKind === 'discharged'
+                    ? "🚢 Kontainer Bongkar: {$containerNo}"
+                    : "⚓ Kapal Tiba di {$podLabel}: " . ($latestVessel['name'] ?? $containerNo);
+                $body = "#{$shipment->awb_number} ({$shipment->customer?->company_name}) · " . ($normalized['_alert']['detail'] ?? $statusLabel);
                 app(WebPushService::class)->sendToInternalStaff([
                     'title'       => $title,
                     'body'        => $body,
                     'url'         => '/admin/shipments/' . $shipment->id,
-                    'tag'         => 'm2b-track-' . $shipment->id,
+                    'tag'         => 'm2b-track-' . $alertKind . '-' . $shipment->id,
                     'badge_count' => 1,
                 ]);
                 app(TelegramAlertService::class)->sendInternalAlert($title, $body, '/admin/shipments/' . $shipment->id);
