@@ -225,72 +225,6 @@
             </div>
         </div>
 
-        {{-- OPERATIONAL CONTROL STRIP --}}
-        <div class="grid grid-cols-1 lg:grid-cols-4 border-b border-slate-200 bg-white">
-            <div class="p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
-                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">ETA terkini</p>
-                <div class="flex items-center gap-2 mt-1">
-                    <p class="font-mono text-xl font-black {{ $detailEtaLate ? 'text-red-600' : 'text-slate-900' }}">{{ $shipment->estimated_arrival?->format('d M Y') ?? 'Belum diisi' }}</p>
-                    @if($detailRevisions->count())
-                        <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{{ $detailRevisions->count() }}× revisi</span>
-                    @endif
-                </div>
-                <p class="text-[11px] mt-1 {{ $detailEtaLate ? 'text-red-600 font-bold' : 'text-slate-500' }}">
-                    {{ $detailEtaLate ? 'Melewati estimasi' : ($detailLatestRevision ? (($detailLatestRevision->change_days > 0 ? '+' : '').$detailLatestRevision->change_days.' hari dari ETA sebelumnya') : 'Belum pernah direvisi') }}
-                </p>
-            </div>
-            <div class="p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
-                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Kesiapan dokumen</p>
-                <div class="flex items-baseline gap-2 mt-1">
-                    <p class="text-xl font-black text-slate-900">{{ $detailReadiness['fulfilled'] }}/{{ $detailReadiness['total'] }}</p>
-                    <span class="text-xs font-bold text-emerald-700">{{ $detailReadiness['percent'] }}%</span>
-                </div>
-                <div class="h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden"><div class="h-full bg-emerald-500 rounded-full" style="width: {{ $detailReadiness['percent'] }}%"></div></div>
-            </div>
-            <div class="p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
-                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Tindakan berikutnya</p>
-                <p class="text-sm font-bold text-slate-900 mt-1">{{ $detailNextDocument ? 'Lengkapi '.$detailNextDocument->doc_type : ($shipment->status === 'completed' ? 'Shipment telah selesai' : 'Pantau progres dan ETA') }}</p>
-                <p class="text-[11px] text-slate-500 mt-1">{{ $detailNextDocument ? 'Dokumen wajib belum tersedia' : 'Tidak ada blocker dokumen wajib' }}</p>
-            </div>
-            <div class="p-5 bg-blue-50/60 flex flex-col justify-center gap-2">
-                <button wire:click="openDocReqModal" class="w-full text-xs font-bold bg-blue-700 text-white px-3 py-2 rounded-lg hover:bg-blue-800 transition">Minta Dokumen</button>
-                <button wire:click="edit" class="w-full text-xs font-bold bg-white text-slate-700 border border-slate-300 px-3 py-2 rounded-lg hover:bg-slate-50 transition">Edit Data &amp; Catatan</button>
-                @if($this->canManage())
-                @php $followUpBtnLabel = strtolower($shipment->service_type ?? '') === 'export' ? 'Re-Impor' : 'Re-Ekspor'; @endphp
-                <div class="grid grid-cols-2 gap-1.5 pt-0.5">
-                    {{-- Tombol 1: Buat Shipment Lanjutan (Re-Ekspor / Re-Impor) + Rich Tooltip --}}
-                    <div class="relative group">
-                        <button type="button" wire:click="openFollowUpModal" class="w-full text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200 px-2 py-1.5 rounded-lg hover:bg-indigo-50 transition truncate">
-                            ↩️ {{ $followUpBtnLabel }}
-                        </button>
-                        <div role="tooltip" class="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute bottom-full right-0 mb-2 w-64 z-30 bg-slate-900 text-white rounded-xl p-3 shadow-xl border border-slate-700 text-left">
-                            <p class="text-[11px] font-black text-indigo-300 uppercase tracking-wide">Buat Shipment {{ $followUpBtnLabel }} Baru</p>
-                            <p class="text-[11px] text-slate-200 mt-1 leading-relaxed">
-                                Pilih ini jika barang <strong>akan dikirim balik</strong> (Re-Ekspor karena tolak/Lartas atau selesai Impor Sementara; atau Re-Impor karena retur/selesai Ekspor Sementara). Data barang &amp; rute otomatis disalin/dibalik, dan arsip dokumen tetap 1 rangkaian.
-                            </p>
-                        </div>
-                    </div>
-
-                    {{-- Tombol 2: Atur Rezim Kepabeanan & Tenggat + Rich Tooltip --}}
-                    <div class="relative group">
-                        <button type="button" wire:click="openRegimeModal" class="w-full text-[11px] font-bold bg-white text-slate-700 border border-slate-200 px-2 py-1.5 rounded-lg hover:bg-slate-100 transition truncate">
-                            🏷️ Rezim BC
-                        </button>
-                        <div role="tooltip" class="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute bottom-full right-0 mb-2 w-64 z-30 bg-slate-900 text-white rounded-xl p-3 shadow-xl border border-slate-700 text-left">
-                            <p class="text-[11px] font-black text-amber-300 uppercase tracking-wide">Tandai Rezim &amp; Tenggat Berkas Ini</p>
-                            <p class="text-[11px] text-slate-200 mt-1 leading-relaxed">
-                                Pilih ini untuk menandai berkas <strong>saat ini</strong> sebagai <em>Impor Sementara</em> / <em>Ekspor Sementara</em>, mencatat No. SKEP/SPBL, batas tenggat waktu, atau catatan jaminan. <strong>Tidak membuat shipment baru.</strong>
-                            </p>
-                        </div>
-                    </div>
-                </div>
-                <p class="text-[10px] text-slate-500 leading-snug">
-                    <span class="font-semibold text-indigo-700">{{ $followUpBtnLabel }}</span> = buat shipment balik • <span class="font-semibold text-slate-700">Rezim BC</span> = atur status sementara/tenggat
-                </p>
-                @endif
-            </div>
-        </div>
-
         {{-- 🛃 Kontrol Sync CEISA 4.0 H2H (Ringkas — ringkasan & Detail Respon ada di Header Atas) --}}
         @if(in_array(strtolower($shipment->service_type ?? ''), ['import', 'export'], true))
         <div class="px-6 py-3 bg-blue-50/40 border-b border-blue-100 space-y-2.5">
@@ -819,6 +753,72 @@
             @endif
         </div>
         @endif
+
+        {{-- OPERATIONAL CONTROL STRIP (Tepat di bawah Live Tracking) --}}
+        <div class="grid grid-cols-1 lg:grid-cols-4 border-b border-slate-200 bg-white">
+            <div class="p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
+                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">ETA terkini</p>
+                <div class="flex items-center gap-2 mt-1">
+                    <p class="font-mono text-xl font-black {{ $detailEtaLate ? 'text-red-600' : 'text-slate-900' }}">{{ $shipment->estimated_arrival?->format('d M Y') ?? 'Belum diisi' }}</p>
+                    @if($detailRevisions->count())
+                        <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{{ $detailRevisions->count() }}× revisi</span>
+                    @endif
+                </div>
+                <p class="text-[11px] mt-1 {{ $detailEtaLate ? 'text-red-600 font-bold' : 'text-slate-500' }}">
+                    {{ $detailEtaLate ? 'Melewati estimasi' : ($detailLatestRevision ? (($detailLatestRevision->change_days > 0 ? '+' : '').$detailLatestRevision->change_days.' hari dari ETA sebelumnya') : 'Belum pernah direvisi') }}
+                </p>
+            </div>
+            <div class="p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
+                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Kesiapan dokumen</p>
+                <div class="flex items-baseline gap-2 mt-1">
+                    <p class="text-xl font-black text-slate-900">{{ $detailReadiness['fulfilled'] }}/{{ $detailReadiness['total'] }}</p>
+                    <span class="text-xs font-bold text-emerald-700">{{ $detailReadiness['percent'] }}%</span>
+                </div>
+                <div class="h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden"><div class="h-full bg-emerald-500 rounded-full" style="width: {{ $detailReadiness['percent'] }}%"></div></div>
+            </div>
+            <div class="p-5 border-b lg:border-b-0 lg:border-r border-slate-200">
+                <p class="text-[10px] font-black uppercase tracking-wider text-slate-400">Tindakan berikutnya</p>
+                <p class="text-sm font-bold text-slate-900 mt-1">{{ $detailNextDocument ? 'Lengkapi '.$detailNextDocument->doc_type : ($shipment->status === 'completed' ? 'Shipment telah selesai' : 'Pantau progres dan ETA') }}</p>
+                <p class="text-[11px] text-slate-500 mt-1">{{ $detailNextDocument ? 'Dokumen wajib belum tersedia' : 'Tidak ada blocker dokumen wajib' }}</p>
+            </div>
+            <div class="p-5 bg-blue-50/60 flex flex-col justify-center gap-2">
+                <button wire:click="openDocReqModal" class="w-full text-xs font-bold bg-blue-700 text-white px-3 py-2 rounded-lg hover:bg-blue-800 transition">Minta Dokumen</button>
+                <button wire:click="edit" class="w-full text-xs font-bold bg-white text-slate-700 border border-slate-300 px-3 py-2 rounded-lg hover:bg-slate-50 transition">Edit Data &amp; Catatan</button>
+                @if($this->canManage())
+                @php $followUpBtnLabel = strtolower($shipment->service_type ?? '') === 'export' ? 'Re-Impor' : 'Re-Ekspor'; @endphp
+                <div class="grid grid-cols-2 gap-1.5 pt-0.5">
+                    {{-- Tombol 1: Buat Shipment Lanjutan (Re-Ekspor / Re-Impor) + Rich Tooltip --}}
+                    <div class="relative group">
+                        <button type="button" wire:click="openFollowUpModal" class="w-full text-[11px] font-bold bg-white text-indigo-700 border border-indigo-200 px-2 py-1.5 rounded-lg hover:bg-indigo-50 transition truncate">
+                            ↩️ {{ $followUpBtnLabel }}
+                        </button>
+                        <div role="tooltip" class="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute bottom-full right-0 mb-2 w-64 z-30 bg-slate-900 text-white rounded-xl p-3 shadow-xl border border-slate-700 text-left">
+                            <p class="text-[11px] font-black text-indigo-300 uppercase tracking-wide">Buat Shipment {{ $followUpBtnLabel }} Baru</p>
+                            <p class="text-[11px] text-slate-200 mt-1 leading-relaxed">
+                                Pilih ini jika barang <strong>akan dikirim balik</strong> (Re-Ekspor karena tolak/Lartas atau selesai Impor Sementara; atau Re-Impor karena retur/selesai Ekspor Sementara). Data barang &amp; rute otomatis disalin/dibalik, dan arsip dokumen tetap 1 rangkaian.
+                            </p>
+                        </div>
+                    </div>
+
+                    {{-- Tombol 2: Atur Rezim Kepabeanan & Tenggat + Rich Tooltip --}}
+                    <div class="relative group">
+                        <button type="button" wire:click="openRegimeModal" class="w-full text-[11px] font-bold bg-white text-slate-700 border border-slate-200 px-2 py-1.5 rounded-lg hover:bg-slate-100 transition truncate">
+                            🏷️ Rezim BC
+                        </button>
+                        <div role="tooltip" class="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute bottom-full right-0 mb-2 w-64 z-30 bg-slate-900 text-white rounded-xl p-3 shadow-xl border border-slate-700 text-left">
+                            <p class="text-[11px] font-black text-amber-300 uppercase tracking-wide">Tandai Rezim &amp; Tenggat Berkas Ini</p>
+                            <p class="text-[11px] text-slate-200 mt-1 leading-relaxed">
+                                Pilih ini untuk menandai berkas <strong>saat ini</strong> sebagai <em>Impor Sementara</em> / <em>Ekspor Sementara</em>, mencatat No. SKEP/SPBL, batas tenggat waktu, atau catatan jaminan. <strong>Tidak membuat shipment baru.</strong>
+                            </p>
+                        </div>
+                    </div>
+                </div>
+                <p class="text-[10px] text-slate-500 leading-snug">
+                    <span class="font-semibold text-indigo-700">{{ $followUpBtnLabel }}</span> = buat shipment balik • <span class="font-semibold text-slate-700">Rezim BC</span> = atur status sementara/tenggat
+                </p>
+                @endif
+            </div>
+        </div>
 
         {{-- INFO GRID & EDIT BUTTON --}}
         @if($shipment->hasSpecialCustomsRegime() || $this->linkedShipments->isNotEmpty())
