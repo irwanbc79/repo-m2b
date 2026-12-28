@@ -575,10 +575,34 @@
                     {{-- CENTER PANEL: Full-Height Comfortable WhatsApp Chat --}}
                     <div :class="mobileTab === 'chat' ? 'flex' : 'hidden xl:flex'" class="flex-col overflow-hidden border-r border-slate-200" style="flex: 1 1 0%; min-width: 0; background-color: #f3efe8;">
                         @if($selectedLead->hasValidPhone())
-                            {{-- Live Chat Messages --}}
-                            <div wire:poll.8s class="flex-1 overflow-y-auto p-4 space-y-3">
+                            {{-- Live Chat Messages (Auto-scroll ke pesan terbaru saat dibuka / ganti kontak / pesan baru masuk) --}}
+                            <div wire:poll.8s
+                                 wire:key="wa-chat-scroll-{{ $selectedLead->id }}"
+                                 x-data="{
+                                    lastCount: {{ $selectedLead->waMessages->count() }},
+                                    toBottom() {
+                                        this.$nextTick(() => {
+                                            this.$el.scrollTop = this.$el.scrollHeight;
+                                        });
+                                    },
+                                    init() {
+                                        this.toBottom();
+                                        setTimeout(() => this.toBottom(), 150);
+                                        setTimeout(() => this.toBottom(), 450);
+                                        const obs = new MutationObserver(() => {
+                                            const count = this.$el.querySelectorAll('[data-wa-msg]').length;
+                                            const nearBottom = (this.$el.scrollHeight - this.$el.scrollTop - this.$el.clientHeight) < 260;
+                                            if (count > this.lastCount && nearBottom) {
+                                                this.toBottom();
+                                            }
+                                            this.lastCount = count;
+                                        });
+                                        obs.observe(this.$el, { childList: true, subtree: true });
+                                    }
+                                 }"
+                                 class="flex-1 overflow-y-auto p-4 space-y-3">
                                 @forelse($selectedLead->waMessages as $msg)
-                                    <div class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }}">
+                                    <div data-wa-msg class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }}">
                                         <div class="rounded-2xl px-3.5 py-2.5 text-xs shadow-sm" style="max-width: 82%; {{ $msg->isInbound() ? 'background-color: #ffffff; color: #1e293b; border: 1px solid #e2e8f0; border-top-left-radius: 4px;' : 'background-color: #065f46; color: #ffffff; border-top-right-radius: 4px;' }}">
                                             <div class="flex items-center justify-between gap-3 mb-1">
                                                 <span class="text-[10px] font-bold" style="{{ $msg->isInbound() ? 'color: #4f46e5;' : 'color: #a7f3d0;' }}">
