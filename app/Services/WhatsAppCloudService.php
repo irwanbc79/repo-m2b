@@ -743,17 +743,23 @@ class WhatsAppCloudService
             ?? data_get($data, 'media.mime_type');
 
         $normalizedMsg = [
-            'id'         => $wamid,
-            'from'       => $phone,
-            'to'         => $phone,
-            'type'       => $type,
-            'media_url'  => $mediaUrl,
-            'media_mime' => $mediaMime,
-            'text'       => ['body' => $textBody],
-            'image'      => ['caption' => $textBody],
-            'document'   => ['filename' => data_get($data, 'filename', 'file'), 'caption' => $textBody],
-            'video'      => ['caption' => $textBody],
-            'timestamp'  => is_numeric($data['timestamp'] ?? null) ? (int) $data['timestamp'] : now()->timestamp,
+            'id'                  => $wamid,
+            'from'                => $phone,
+            'to'                  => $phone,
+            'type'                => $type,
+            'media_url'           => $mediaUrl,
+            'media_mime'          => $mediaMime,
+            'text'                => ['body' => $textBody],
+            'image'               => ['caption' => $textBody],
+            'document'            => ['filename' => data_get($data, 'filename', 'file'), 'caption' => $textBody],
+            'video'               => ['caption' => $textBody],
+            'contacts'            => data_get($data, 'contacts'),
+            'location'            => data_get($data, 'location'),
+            'reaction'            => data_get($data, 'reaction'),
+            'context'             => data_get($data, 'context'),
+            'reply_to_message_id' => data_get($data, 'reply_to_message_id') ?? data_get($data, 'quoted_message_id'),
+            'errors'              => data_get($data, 'errors') ?? (filled(data_get($data, 'error')) ? [data_get($data, 'error')] : null),
+            'timestamp'           => is_numeric($data['timestamp'] ?? null) ? (int) $data['timestamp'] : now()->timestamp,
         ];
 
         $contactNames = $contactName ? [$phone => (string) $contactName] : [];
@@ -919,19 +925,104 @@ class WhatsAppCloudService
 
     protected function extractBodyText(array $msgData, string $type): string
     {
+        $rawText = trim((string) data_get($msgData, 'text.body', ''));
+
         return match ($type) {
-            'text'        => (string) data_get($msgData, 'text.body', ''),
-            'button'      => (string) data_get($msgData, 'button.text', '[Tombol]'),
+            'text'        => $rawText,
+            'button'      => (string) (data_get($msgData, 'button.text') ?: ($rawText !== '' ? $rawText : '[Tombol]')),
             'interactive' => (string) (data_get($msgData, 'interactive.button_reply.title')
                 ?? data_get($msgData, 'interactive.list_reply.title')
-                ?? '[Interaktif]'),
+                ?? ($rawText !== '' ? $rawText : '[Interaktif]')),
+            'sticker'     => '[Stiker]',
             'image'       => trim('[Gambar] ' . (string) data_get($msgData, 'image.caption', '')),
             'document'    => trim('[Dokumen: ' . (string) data_get($msgData, 'document.filename', 'file') . '] ' . (string) data_get($msgData, 'document.caption', '')),
             'audio'       => '[Pesan Suara / Audio]',
             'video'       => trim('[Video] ' . (string) data_get($msgData, 'video.caption', '')),
-            'location'    => '[Lokasi Shared]',
-            default       => '[' . strtoupper($type) . ']',
+            'contacts'    => $this->formatContactsBody($msgData, $rawText),
+            'location'    => $this->formatLocationBody($msgData, $rawText),
+            'reaction'    => $this->formatReactionBody($msgData, $rawText),
+            'unsupported' => $this->formatUnsupportedBody($msgData, $rawText),
+            default       => $rawText !== '' ? $rawText : '[' . strtoupper($type) . ']',
         };
+    }
+
+    protected function formatContactsBody(array $msgData, string $rawText): string
+    {
+        $contacts = data_get($msgData, 'contacts');
+        if (is_array($contacts) && !empty($contacts)) {
+            $lines = [];
+            foreach ($contacts as $c) {
+                if (!is_array($c)) {
+                    continue;
+                }
+                $name = trim((string) (data_get($c, 'name.formatted_name')
+                    ?? data_get($c, 'name.first_name')
+                    ?? data_get($c, 'formatted_name')
+                    ?? data_get($c, 'name')
+                    ?? ''));
+                $phone = trim((string) (data_get($c, 'phones.0.phone')
+                    ?? data_get($c, 'phones.0.wa_id')
+                    ?? data_get($c, 'phone')
+                    ?? ''));
+                if ($name !== '' && $phone !== '') {
+                    $lines[] = "Kontak: {$name} ({$phone})";
+                } elseif ($name !== '') {
+                    $lines[] = "Kontak: {$name}";
+                } elseif ($phone !== '') {
+                    $lines[] = "Kontak: {$phone}";
+                }
+            }
+            if (!empty($lines)) {
+                return implode("\n", $lines);
+            }
+        }
+
+        if ($rawText !== '' && !in_array(strtolower($rawText), ['[contact]', '[contacts]', 'contact'], true)) {
+            $clean = preg_replace('/^contact\s*:\s*/i', '', $rawText);
+            return 'Kontak: ' . trim((string) $clean);
+        }
+
+        return 'Kartu Kontak dibagikan';
+    }
+
+    protected function formatLocationBody(array $msgData, string $rawText): string
+    {
+        $loc = data_get($msgData, 'location');
+        if (is_array($loc)) {
+            $name = trim((string) ($loc['name'] ?? ''));
+            $addr = trim((string) ($loc['address'] ?? ''));
+            $lat = $loc['latitude'] ?? null;
+            $lng = $loc['longitude'] ?? null;
+            $label = trim(implode(' — ', array_filter([$name, $addr])));
+            if ($label !== '') {
+                return 'Lokasi: ' . $label;
+            }
+            if ($lat !== null && $lng !== null) {
+                return "Lokasi: {$lat}, {$lng}";
+            }
+        }
+
+        return $rawText !== '' ? ('Lokasi: ' . $rawText) : 'Lokasi dibagikan';
+    }
+
+    protected function formatReactionBody(array $msgData, string $rawText): string
+    {
+        $emoji = trim((string) (data_get($msgData, 'reaction.emoji') ?? $rawText));
+        return $emoji !== '' ? "Reaksi: {$emoji}" : 'Reaksi pesan';
+    }
+
+    protected function formatUnsupportedBody(array $msgData, string $rawText): string
+    {
+        if ($rawText !== '' && strtoupper($rawText) !== '[UNSUPPORTED]') {
+            return $rawText;
+        }
+        $detail = trim((string) (data_get($msgData, 'errors.0.error_data.details')
+            ?? data_get($msgData, 'errors.0.details')
+            ?? data_get($msgData, 'errors.0.title')
+            ?? ''));
+        return $detail !== ''
+            ? "Format pesan tidak didukung WhatsApp API ({$detail})"
+            : 'Format pesan tidak didukung WhatsApp API';
     }
 
     protected function findOrCreateLeadByPhone(
@@ -1052,10 +1143,27 @@ class WhatsAppCloudService
             }
             $name = trim((string) ($conv['name'] ?? ''));
             $last = is_array($conv['last_message'] ?? null) ? $conv['last_message'] : null;
-            $lastContent = (string) ($last['content'] ?? '');
+            $lastContent = trim((string) ($last['content'] ?? ''));
             $lastType = strtolower((string) ($last['message_type'] ?? 'text'));
             if ($lastContent === '' && $lastType !== 'text') {
-                $lastContent = '[' . strtoupper($lastType) . ']';
+                $lastContent = match ($lastType) {
+                    'contacts'    => '👤 Kartu Kontak dibagikan',
+                    'location'    => '📍 Lokasi dibagikan',
+                    'sticker'     => '[Stiker]',
+                    'image'       => '[Gambar]',
+                    'document'    => '[Dokumen]',
+                    'audio'       => '[Pesan Suara]',
+                    'video'       => '[Video]',
+                    'reaction'    => '👍 Reaksi pesan',
+                    'unsupported' => '⚠️ Format pesan khusus (cek di HP M2B)',
+                    default       => '[' . strtoupper($lastType) . ']',
+                };
+            } elseif ($lastType === 'contacts') {
+                if (in_array(strtolower($lastContent), ['[contact]', '[contacts]', 'contact'], true)) {
+                    $lastContent = '👤 Kartu Kontak dibagikan';
+                } else {
+                    $lastContent = '👤 Kontak: ' . trim((string) preg_replace('/^contact\s*:\s*/i', '', $lastContent));
+                }
             }
             $lastDir = strtoupper((string) ($last['direction'] ?? 'INBOUND')) === 'OUTBOUND'
                 ? WaMessage::DIRECTION_OUTBOUND

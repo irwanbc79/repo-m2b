@@ -724,6 +724,71 @@
                                                 @if($msg->body && $msg->body !== '[Video]')
                                                     <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
                                                 @endif
+                                            @elseif($msg->message_type === 'contacts')
+                                                @php $parsedContacts = $msg->getParsedContacts(); @endphp
+                                                <div class="my-1 space-y-1.5">
+                                                    @forelse($parsedContacts as $ct)
+                                                        <div class="rounded-xl p-2.5 flex items-start gap-2.5" style="{{ $msg->isInbound() ? 'background: #f8fafc; border: 1px solid #e2e8f0;' : 'background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22);' }}">
+                                                            <div class="w-8 h-8 rounded-full flex items-center justify-center text-sm shrink-0" style="{{ $msg->isInbound() ? 'background: #e0e7ff; color: #3730a3;' : 'background: rgba(255,255,255,0.2); color: #ffffff;' }}">👤</div>
+                                                            <div class="min-w-0 flex-1">
+                                                                <div class="font-bold text-xs leading-snug break-words">{{ $ct['name'] }}</div>
+                                                                @if($ct['org'])
+                                                                    <div class="text-[10px] opacity-80">{{ $ct['org'] }}</div>
+                                                                @endif
+                                                                @if($ct['phone'])
+                                                                    <div class="flex flex-wrap items-center gap-1.5 mt-1">
+                                                                        <span class="font-mono text-[11px] font-semibold">{{ $ct['phone'] }}</span>
+                                                                        <button type="button"
+                                                                                x-data="{ c: false }"
+                                                                                @click="navigator.clipboard.writeText(@js($ct['phone'])); c = true; setTimeout(() => c = false, 1500);"
+                                                                                class="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                                                                style="{{ $msg->isInbound() ? 'background: #e2e8f0; color: #0f172a;' : 'background: rgba(255,255,255,0.2); color: #ffffff;' }}">
+                                                                            <span x-show="!c">📋 Salin</span><span x-show="c" x-cloak>✓ Disalin</span>
+                                                                        </button>
+                                                                        <a href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $ct['phone']) }}" target="_blank"
+                                                                           class="text-[10px] font-bold px-1.5 py-0.5 rounded"
+                                                                           style="{{ $msg->isInbound() ? 'background: #dcfce7; color: #166534;' : 'background: rgba(255,255,255,0.24); color: #ffffff;' }}">
+                                                                            💬 WA
+                                                                        </a>
+                                                                    </div>
+                                                                @else
+                                                                    <div class="text-[10px] mt-0.5 opacity-80">Kartu Kontak · Nomor lengkap bisa dilihat di HP WA Business M2B</div>
+                                                                @endif
+                                                            </div>
+                                                        </div>
+                                                    @empty
+                                                        <div class="rounded-xl px-2.5 py-2 text-[11px] flex items-center gap-2" style="{{ $msg->isInbound() ? 'background: #f8fafc; border: 1px solid #e2e8f0; color: #475569;' : 'background: rgba(255,255,255,0.14); color: #ecfdf5;' }}">
+                                                            <span>👤</span>
+                                                            <span>Kartu Kontak dibagikan · Lihat detail nomor di HP WA Business M2B</span>
+                                                        </div>
+                                                    @endforelse
+                                                </div>
+                                            @elseif($msg->message_type === 'location')
+                                                @php $parsedLoc = $msg->getParsedLocation(); @endphp
+                                                <div class="rounded-xl p-2.5 my-1 text-xs" style="{{ $msg->isInbound() ? 'background: #f0fdf4; border: 1px solid #bbf7d0; color: #14532d;' : 'background: rgba(255,255,255,0.14); color: #ffffff;' }}">
+                                                    <div class="font-bold flex items-center gap-1.5"><span>📍</span><span>{{ $parsedLoc['name'] ?? 'Lokasi Dibagikan' }}</span></div>
+                                                    @if(!empty($parsedLoc['address']))
+                                                        <div class="text-[11px] mt-0.5 opacity-90">{{ $parsedLoc['address'] }}</div>
+                                                    @endif
+                                                    @if(!empty($parsedLoc['maps_url']))
+                                                        <a href="{{ $parsedLoc['maps_url'] }}" target="_blank" class="inline-block mt-1.5 text-[11px] font-bold underline">🗺️ Buka di Google Maps</a>
+                                                    @else
+                                                        <div class="text-[10px] mt-0.5 opacity-80">Lihat pin lokasi lengkap di HP WA Business M2B</div>
+                                                    @endif
+                                                </div>
+                                            @elseif($msg->message_type === 'reaction')
+                                                <div class="rounded-xl px-2.5 py-1.5 my-0.5 text-[11px] italic flex items-center gap-1.5" style="{{ $msg->isInbound() ? 'background: #f8fafc; color: #475569;' : 'background: rgba(255,255,255,0.14); color: #d1fae5;' }}">
+                                                    <span>👍</span>
+                                                    <span>{{ ($msg->body && $msg->body !== '[REACTION]') ? $msg->body : 'Memberikan reaksi emoji pada pesan' }}</span>
+                                                </div>
+                                            @elseif($msg->message_type === 'unsupported')
+                                                <div class="rounded-xl px-2.5 py-2 my-0.5 text-[11px] flex items-start gap-2" style="{{ $msg->isInbound() ? 'background: #fffbeb; border: 1px solid #fde68a; color: #92400e;' : 'background: rgba(255,255,255,0.14); color: #fef3c7;' }}">
+                                                    <span class="shrink-0">⚠️</span>
+                                                    <div>
+                                                        <div class="font-bold">Format pesan tidak didukung WhatsApp API</div>
+                                                        <div class="text-[10px] opacity-90 mt-0.5">Biasanya berupa foto sekali lihat (view-once), polling, atau format khusus. Cek langsung di HP WA Business M2B.</div>
+                                                    </div>
+                                                </div>
                                             @else
                                                 <p class="whitespace-pre-line leading-relaxed text-[13px]">{{ $msg->body }}</p>
                                             @endif
