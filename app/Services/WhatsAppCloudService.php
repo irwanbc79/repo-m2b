@@ -326,7 +326,7 @@ class WhatsAppCloudService
         [$device, $phoneId] = $this->resolveOutboundDevice($lead, $explicitDevice);
         $provider = (string) config('whatsapp.provider', 'meta');
         $token = config('whatsapp.access_token');
-        $mediaType = in_array($mediaType, ['image', 'document', 'audio', 'video'], true) ? $mediaType : 'document';
+        $mediaType = in_array($mediaType, ['image', 'sticker', 'document', 'audio', 'video'], true) ? $mediaType : 'document';
         $caption = trim($caption);
 
         if ($provider === 'apicoid') {
@@ -348,6 +348,15 @@ class WhatsAppCloudService
                 ->acceptJson()
                 ->timeout(20)
                 ->post("{$baseUrl}/api/v1/public/messages/send", $payload);
+
+            // Jika provider menolak message_type=sticker, fallback otomatis ke image agar tetap terkirim sebagai gambar stiker
+            if (!$response->successful() && $mediaType === 'sticker') {
+                $payload['message_type'] = 'image';
+                $response = Http::withToken($token)
+                    ->acceptJson()
+                    ->timeout(20)
+                    ->post("{$baseUrl}/api/v1/public/messages/send", $payload);
+            }
         } else {
             $version = config('whatsapp.api_version', 'v21.0');
             $mediaPayload = ['link' => $mediaUrl];
@@ -400,7 +409,13 @@ class WhatsAppCloudService
 
         $displayBody = $caption !== ''
             ? $caption
-            : ($mediaType === 'image' ? '[Gambar]' : '[Dokumen: ' . ($filename ?: 'file') . ']');
+            : match ($mediaType) {
+                'sticker' => '[Stiker]',
+                'image'   => '[Gambar]',
+                'audio'   => '[Pesan Suara]',
+                'video'   => '[Video]',
+                default   => '[Dokumen: ' . ($filename ?: 'file') . ']',
+            };
 
         $msg = WaMessage::create([
             'mora_lead_id'  => $lead?->id,
