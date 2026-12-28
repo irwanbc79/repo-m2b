@@ -689,9 +689,18 @@
                                                 </div>
                                             @endif
                                             @if($msg->message_type === 'sticker' && $msg->media_url)
-                                                <button type="button" @click="openMedia('image', @js($msg->media_url), 'Stiker WhatsApp')" class="block my-1 cursor-pointer hover:opacity-90 transition">
-                                                    <img src="{{ $msg->media_url }}" alt="Stiker WhatsApp" style="width: 124px; height: 124px; object-fit: contain; border-radius: 8px;" loading="lazy">
-                                                </button>
+                                                <div class="my-1">
+                                                    <button type="button" @click="openMedia('image', @js($msg->media_url), 'Stiker WhatsApp')" class="block cursor-pointer hover:opacity-90 transition">
+                                                        <img src="{{ $msg->media_url }}" alt="Stiker WhatsApp" style="width: 124px; height: 124px; object-fit: contain; border-radius: 8px;" loading="lazy">
+                                                    </button>
+                                                    @if(!str_contains((string) $msg->media_url, '/stickers/m2b/') && !str_contains((string) $msg->media_url, '/wa-stickers/'))
+                                                    <button type="button" wire:click="saveStickerFromMessage({{ $msg->id }})"
+                                                            class="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold transition"
+                                                            style="{{ $msg->isInbound() ? 'background: #fef3c7; color: #92400e;' : 'background: rgba(255,255,255,0.18); color: #fde68a;' }}">
+                                                        ⭐ Simpan Stiker
+                                                    </button>
+                                                    @endif
+                                                </div>
                                             @elseif($msg->message_type === 'image' && $msg->media_url)
                                                 <button type="button" @click="openMedia('image', @js($msg->media_url), @js($msg->body && $msg->body !== '[Gambar]' ? $msg->body : 'Foto WhatsApp'))" class="block my-1 cursor-pointer hover:opacity-95 transition text-left">
                                                     <img src="{{ $msg->media_url }}" alt="Gambar WhatsApp" style="max-height: 220px; width: auto; border-radius: 10px; object-fit: cover;" loading="lazy">
@@ -883,28 +892,57 @@
                                                 </div>
                                             </div>
 
-                                            {{-- Tab Stiker M2B (1-Klik Langsung Kirim!) --}}
-                                            <div x-show="pickerTab === 'sticker'" x-cloak class="p-3 space-y-2">
-                                                <p class="text-[10px] font-bold text-slate-400">Klik 1× untuk langsung kirim stiker ke WhatsApp:</p>
-                                                <div class="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto">
-                                                    @foreach([
-                                                        ['terima-kasih', 'Terima Kasih'],
-                                                        ['siap-proses', 'Siap Proses'],
-                                                        ['dokumen-diterima', 'Dokumen OK'],
-                                                        ['sppb-released', 'SPPB Released'],
-                                                        ['mohon-ditunggu', 'Mohon Ditunggu'],
-                                                        ['on-the-way', 'On The Way'],
-                                                        ['selamat-pagi', 'Selamat Pagi'],
-                                                        ['assalamualaikum', "Assalamu'alaikum"],
-                                                    ] as [$sSlug, $sName])
-                                                        <button type="button"
-                                                                wire:click="sendWaSticker('{{ $sSlug }}')"
-                                                                @click="showEmoji = false"
-                                                                class="p-1.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 transition flex flex-col items-center gap-1">
-                                                            <img src="{{ asset('stickers/m2b/' . $sSlug . '.webp') }}" alt="{{ $sName }}" style="width: 82px; height: 82px; object-fit: contain;" loading="lazy">
-                                                            <span class="text-[10px] font-bold text-slate-600">{{ $sName }}</span>
-                                                        </button>
+                                            {{-- Tab Stiker M2B & Koleksi Tersimpan (1-Klik Langsung Kirim!) --}}
+                                            <div x-show="pickerTab === 'sticker'" x-cloak class="p-3 space-y-2.5 max-h-72 overflow-y-auto">
+                                                @php $savedStickers = $this->savedStickers; @endphp
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <span class="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">⭐ Koleksi Tersimpan ({{ count($savedStickers) }})</span>
+                                                    <button type="button" wire:click="importStickersFromHistory"
+                                                            class="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 transition">
+                                                        🔄 Tarik dari Chat
+                                                    </button>
+                                                </div>
+                                                @if(!empty($savedStickers))
+                                                <div class="grid grid-cols-3 gap-1.5">
+                                                    @foreach($savedStickers as $st)
+                                                        <div class="relative group rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 p-1 transition flex items-center justify-center">
+                                                            <button type="button" wire:click="sendSavedSticker('{{ $st['filename'] }}')" @click="showEmoji = false" class="cursor-pointer">
+                                                                <img src="{{ $st['url'] }}" alt="Stiker" style="width: 68px; height: 68px; object-fit: contain;" loading="lazy">
+                                                            </button>
+                                                            <button type="button" wire:click="deleteSavedSticker('{{ $st['filename'] }}')"
+                                                                    title="Hapus dari koleksi"
+                                                                    class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-rose-600 text-white text-[9px] font-bold opacity-0 group-hover:opacity-100 transition flex items-center justify-center">
+                                                                ×
+                                                            </button>
+                                                        </div>
                                                     @endforeach
+                                                </div>
+                                                @else
+                                                    <p class="text-[10px] text-slate-400">Klik <b>⭐ Simpan Stiker</b> di chat atau <b>🔄 Tarik dari Chat</b> untuk menyimpan stiker dari customer &amp; HP M2B.</p>
+                                                @endif
+
+                                                <div class="pt-2 border-t border-slate-100 space-y-1.5">
+                                                    <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">🏢 Stiker Bawaan M2B</p>
+                                                    <div class="grid grid-cols-2 gap-2">
+                                                        @foreach([
+                                                            ['terima-kasih', 'Terima Kasih'],
+                                                            ['siap-proses', 'Siap Proses'],
+                                                            ['dokumen-diterima', 'Dokumen OK'],
+                                                            ['sppb-released', 'SPPB Released'],
+                                                            ['mohon-ditunggu', 'Mohon Ditunggu'],
+                                                            ['on-the-way', 'On The Way'],
+                                                            ['selamat-pagi', 'Selamat Pagi'],
+                                                            ['assalamualaikum', "Assalamu'alaikum"],
+                                                        ] as [$sSlug, $sName])
+                                                            <button type="button"
+                                                                    wire:click="sendWaSticker('{{ $sSlug }}')"
+                                                                    @click="showEmoji = false"
+                                                                    class="p-1.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 transition flex flex-col items-center gap-1">
+                                                                <img src="{{ asset('stickers/m2b/' . $sSlug . '.webp') }}" alt="{{ $sName }}" style="width: 72px; height: 72px; object-fit: contain;" loading="lazy">
+                                                                <span class="text-[10px] font-bold text-slate-600">{{ $sName }}</span>
+                                                            </button>
+                                                        @endforeach
+                                                    </div>
                                                 </div>
                                             </div>
                                         </div>

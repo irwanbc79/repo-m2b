@@ -475,6 +475,159 @@ class MoraLeadManager extends Component
         $this->selectLead($lead->id);
     }
 
+    public function getSavedStickersProperty(): array
+    {
+        try {
+            $files = \Illuminate\Support\Facades\Storage::disk('public')->files('wa-stickers');
+            $items = [];
+            foreach ($files as $f) {
+                if (!str_ends_with(strtolower($f), '.webp')) {
+                    continue;
+                }
+                $name = basename($f);
+                $items[] = [
+                    'filename' => $name,
+                    'url'      => asset('storage/' . $f),
+                    'mtime'    => \Illuminate\Support\Facades\Storage::disk('public')->lastModified($f),
+                ];
+            }
+            usort($items, fn ($a, $b) => $b['mtime'] <=> $a['mtime']);
+            return $items;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    public function saveStickerFromMessage(int $messageId): void
+    {
+        $msg = WaMessage::find($messageId);
+        if (!$msg || empty($msg->media_url)) {
+            session()->flash('error', 'Stiker tidak ditemukan.');
+            return;
+        }
+
+        if ($this->persistStickerUrl((string) $msg->media_url)) {
+            session()->flash('message', '⭐ Stiker disimpan ke koleksi! Cek di tab 🎭 Stiker M2B.');
+        } else {
+            session()->flash('error', 'Gagal menyimpan stiker dari server media.');
+        }
+    }
+
+    public function importStickersFromHistory(): void
+    {
+        $msgs = WaMessage::where('message_type', 'sticker')
+            ->whereNotNull('media_url')
+            ->where('media_url', '!=', '')
+            ->orderByDesc('id')
+            ->limit(30)
+            ->get(['id', 'media_url']);
+
+        $saved = 0;
+        foreach ($msgs as $m) {
+            if ($this->persistStickerUrl((string) $m->media_url)) {
+                $saved++;
+            }
+        }
+
+        session()->flash('message', $saved > 0
+            ? "⭐ {$saved} stiker dari riwayat chat berhasil dimasukkan ke koleksi."
+            : 'Belum ada stiker baru ditemukan di riwayat chat.');
+    }
+
+    public function sendSavedSticker(string $filename): void
+    {
+        if (!$this->selectedLeadId) {
+            return;
+        }
+        $safeName = basename(trim($filename));
+        if (!preg_match('/^[a-zA-Z0-9_\-\.]+\.webp$/', $safeName) || !\Illuminate\Support\Facades\Storage::disk('public')->exists('wa-stickers/' . $safeName)) {
+            session()->flash('error', 'File stiker tersimpan tidak ditemukan.');
+            return;
+        }
+
+        $lead = MoraLeadNotification::find($this->selectedLeadId);
+        if (!$lead || !$lead->hasValidPhone()) {
+            session()->flash('error', 'Lead ini tidak memiliki nomor WhatsApp yang valid.');
+            return;
+        }
+
+        $waService = app(WhatsAppCloudService::class);
+        if (!$waService->isConfigured()) {
+            session()->flash('error', 'WhatsApp Cloud API belum aktif.');
+            return;
+        }
+
+        $msg = $waService->sendMedia(
+            $lead->phone,
+            'sticker',
+            asset('storage/wa-stickers/' . $safeName),
+            '',
+            $safeName,
+            'image/webp',
+            $lead,
+            auth()->id()
+        );
+
+        if ($msg->status === 'failed') {
+            session()->flash('error', 'Gagal mengirim stiker: ' . ($msg->error_message ?? 'Unknown error'));
+        } else {
+            session()->flash('message', '🎭 Stiker terkirim ke ' . $lead->name . '.');
+        }
+
+        $this->refreshStats();
+        $this->selectLead($lead->id);
+    }
+
+    public function deleteSavedSticker(string $filename): void
+    {
+        $safeName = basename(trim($filename));
+        if (preg_match('/^[a-zA-Z0-9_\-\.]+\.webp$/', $safeName)) {
+            \Illuminate\Support\Facades\Storage::disk('public')->delete('wa-stickers/' . $safeName);
+            session()->flash('message', 'Stiker dihapus dari koleksi.');
+        }
+    }
+
+    protected function persistStickerUrl(string $rawUrl): bool
+    {
+        $rawUrl = trim($rawUrl);
+        if ($rawUrl === '' || str_contains($rawUrl, '/stickers/m2b/')) {
+            return false;
+        }
+
+        try {
+            $body = null;
+            if (str_starts_with($rawUrl, '/storage/')) {
+                $rel = ltrim(substr($rawUrl, strlen('/storage/')), '/');
+                if (\Illuminate\Support\Facades\Storage::disk('public')->exists($rel)) {
+                    $body = \Illuminate\Support\Facades\Storage::disk('public')->get($rel);
+                }
+            } else {
+                $host = strtolower((string) parse_url($rawUrl, PHP_URL_HOST));
+                if (!in_array($host, ['chat.api.co.id', 'api.co.id', 'use.api.co.id', 'portal.m2b.co.id'], true)) {
+                    return false;
+                }
+                $resp = \Illuminate\Support\Facades\Http::timeout(15)->get($rawUrl);
+                if (!$resp->successful() || strlen($resp->body()) < 100) {
+                    return false;
+                }
+                $body = $resp->body();
+            }
+
+            if (!$body) {
+                return false;
+            }
+
+            $hash = substr(sha1($body), 0, 14);
+            $targetPath = "wa-stickers/st-{$hash}.webp";
+            if (!\Illuminate\Support\Facades\Storage::disk('public')->exists($targetPath)) {
+                \Illuminate\Support\Facades\Storage::disk('public')->put($targetPath, $body);
+            }
+            return true;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     public function sendWaReply(): void
     {
         if (!$this->selectedLeadId) {
