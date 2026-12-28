@@ -325,6 +325,8 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
     Route::get('/shipments/{shipment}/ceisa-pdf/{kind}', [\App\Http\Controllers\Admin\CeisaBridgePdfController::class, 'download'])
         ->whereIn('kind', ['respon', 'billing', 'formulir'])
         ->name('shipments.ceisa-pdf');
+    Route::get('/mora-leads/media/{waMessage}', [\App\Http\Controllers\Admin\WaMediaProxyController::class, 'show'])
+        ->name('mora-leads.media');
 
     // Cetak Surat Jalan
     Route::get('/shipments/{id}/print-do', function ($id) {

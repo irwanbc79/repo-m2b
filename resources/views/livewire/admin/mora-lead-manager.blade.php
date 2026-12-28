@@ -602,7 +602,8 @@
                                                     <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
                                                 @endif
                                             @elseif($msg->message_type === 'document' && $msg->media_url)
-                                                <button type="button" @click="openMedia('document', @js($msg->media_url), @js($msg->body ?: 'Dokumen WhatsApp'))" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold my-1 transition cursor-pointer" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                @php $docProxyUrl = route('admin.mora-leads.media', $msg->id); @endphp
+                                                <button type="button" @click="openMedia('document', @js($docProxyUrl), @js($msg->body ?: 'Dokumen WhatsApp'))" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold my-1 transition cursor-pointer" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
                                                     <span>📄</span>
                                                     <span class="underline">Preview Dokumen</span>
                                                 </button>
