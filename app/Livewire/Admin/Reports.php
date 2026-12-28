@@ -180,15 +180,93 @@ class Reports extends Component
     public function exportCSV()
     {
         return match ($this->activeTab) {
-            'officers'   => $this->exportOfficersCSV(),
-            'financial'  => $this->exportFinancialCSV(),
-            'operations' => $this->exportOperationsCSV(),
-            'customers'  => $this->exportCustomersCSV(),
-            'vendors'    => $this->exportVendorsCSV(),
-            'services'   => $this->exportServicesCSV(),
-            'cargo'      => $this->exportCargoCSV(),
-            default      => $this->exportExecutiveCSV(),
+            'officers'       => $this->exportOfficersCSV(),
+            'ceisa_tracking' => $this->exportCeisaTrackingCSV(),
+            'financial'      => $this->exportFinancialCSV(),
+            'operations'     => $this->exportOperationsCSV(),
+            'customers'      => $this->exportCustomersCSV(),
+            'vendors'        => $this->exportVendorsCSV(),
+            'services'       => $this->exportServicesCSV(),
+            'cargo'          => $this->exportCargoCSV(),
+            default          => $this->exportExecutiveCSV(),
         };
+    }
+
+    public function exportCustomerVipReport(int $customerId)
+    {
+        [$start, $end] = $this->dateBounds();
+        $customer = Customer::findOrFail($customerId);
+        $shipments = Shipment::where('customer_id', $customer->id)
+            ->whereBetween('created_at', [$start, $end])
+            ->orderByDesc('created_at')
+            ->get();
+
+        $safeName = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) $customer->company_name);
+        $filename = 'Laporan_Performa_' . $safeName . '_' . $start->format('Ymd') . '_' . $end->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($customer, $shipments, $start, $end) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+            fputcsv($handle, ['LAPORAN PERFORMA PENGIRIMAN — PT. MORA MULTI BERKAH (M2B)']);
+            fputcsv($handle, ['Customer', $customer->company_name]);
+            fputcsv($handle, ['Periode', $start->format('d M Y') . ' s/d ' . $end->format('d M Y')]);
+            fputcsv($handle, []);
+            fputcsv($handle, ['No. Shipment', 'Layanan', 'Moda', 'Rute', 'Kontainer / MAWB', 'Pelayaran / Maskapai', 'Kapal / Flight', 'Tiba Aktual / ETA', 'Status Pengiriman']);
+            foreach ($shipments as $s) {
+                fputcsv($handle, [
+                    $s->awb_number,
+                    strtoupper((string) ($s->service_type ?? '-')),
+                    strtoupper((string) ($s->shipment_type ?? '-')),
+                    trim(($s->origin ?? '-') . ' -> ' . ($s->destination ?? '-')),
+                    $s->tracking_container_no ?: '-',
+                    $s->tracking_carrier_name ?: '-',
+                    trim(($s->tracking_vessel_name ?? '') . ($s->tracking_voyage_no ? ' / ' . $s->tracking_voyage_no : '')) ?: '-',
+                    ($s->tracking_eta_at ?: $s->estimated_arrival)?->format('d M Y') ?? '-',
+                    strtoupper(str_replace('_', ' ', (string) ($s->status ?? '-'))),
+                ]);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
+    }
+
+    private function getCeisaTrackingData(): array
+    {
+        [$start, $end] = $this->dateBounds();
+        $user = auth()->user();
+        $includeFinancial = $user && (
+            $user->hasRole(['super_admin', 'admin', 'director', 'finance', 'staff_accounting', 'manager'])
+            || $user->hasPermission('report.view_financial')
+        );
+
+        return app(\App\Services\CeisaTrackingAnalyticsService::class)->build($start, $end, $includeFinancial);
+    }
+
+    private function exportCeisaTrackingCSV()
+    {
+        $data = $this->getCeisaTrackingData();
+        $filename = 'Laporan_CEISA_Tracking_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.csv';
+
+        return response()->streamDownload(function () use ($data) {
+            $handle = fopen('php://output', 'w');
+            fprintf($handle, chr(0xEF) . chr(0xBB) . chr(0xBF));
+            fputcsv($handle, ['Laporan Analitik CEISA 4.0 & Live Tracking — Portal M2B']);
+            fputcsv($handle, ['Periode', $this->startDate . ' s/d ' . $this->endDate]);
+            fputcsv($handle, []);
+
+            fputcsv($handle, ['RADAR DEMURRAGE AKTIF']);
+            fputcsv($handle, ['Shipment', 'Customer', 'Kontainer', 'Pelayaran', 'Pelabuhan', 'Tgl Bongkar', 'Hari ke-', 'Level', 'Status CEISA']);
+            foreach ($data['demurrageRadar'] as $r) {
+                fputcsv($handle, [$r['awb_number'], $r['customer_name'], $r['container_no'], $r['carrier_name'], $r['pod_name'], $r['discharged_at'], $r['days_elapsed'], strtoupper($r['severity']), $r['ceisa_status']]);
+            }
+            fputcsv($handle, []);
+
+            fputcsv($handle, ['RAPOR PELAYARAN / MASKAPAI']);
+            fputcsv($handle, ['Pelayaran/Maskapai', 'Moda', 'Shipment', 'Avg Transit (hr)', 'Avg T/S Hold (hr)', 'On-Time (%)', 'Avg Delay (hr)']);
+            foreach ($data['carrierScorecard'] as $c) {
+                fputcsv($handle, [$c['carrier_name'], $c['mode'], $c['shipment_count'], $c['avg_transit_days'] ?? '-', $c['avg_ts_hold_days'] ?? '-', $c['on_time_rate'] ?? '-', $c['avg_delay_days'] ?? '-']);
+            }
+            fclose($handle);
+        }, $filename, ['Content-Type' => 'text/csv']);
     }
 
     public function selectCargoDrilldown(string $type, string $key): void
@@ -275,6 +353,7 @@ class Reports extends Component
             'services' => $this->getServiceData(),
             'cargo' => $this->getCargoData(),
             'officers' => $this->getOfficersData(),
+            'ceisa_tracking' => $this->getCeisaTrackingData(),
             default => $this->getExecutiveData(),
         };
 

@@ -57,6 +57,7 @@
                     'services' => ['icon' => '📦', 'label' => 'Layanan'],
                     'cargo' => ['icon' => '🏷️', 'label' => 'Barang & Kemasan'],
                     'officers' => ['icon' => '👮', 'label' => 'Petugas'],
+                    'ceisa_tracking' => ['icon' => '🛃', 'label' => 'CEISA & Tracking'],
                 ];
             @endphp
             @foreach($tabs as $key => $tab)
@@ -149,6 +150,15 @@
                     'officerAvailableYears' => $officerAvailableYears ?? collect(),
                     'selectedOfficerDetail' => $selectedOfficerDetail ?? null,
                     'officerMonthNames' => $officerMonthNames ?? [],
+                ])
+
+            {{-- CEISA 4.0 & LIVE VESSEL/AIR TRACKING --}}
+            @elseif($activeTab === 'ceisa_tracking')
+                @include('livewire.admin.reports.ceisa-tracking', [
+                    'ceisaSummary' => $ceisaSummary ?? [],
+                    'demurrageRadar' => $demurrageRadar ?? collect(),
+                    'customerCeisaRows' => $customerCeisaRows ?? collect(),
+                    'carrierScorecard' => $carrierScorecard ?? collect(),
                 ])
             @endif
         </div>

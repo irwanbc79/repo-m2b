@@ -320,6 +320,14 @@ class MoraAiCopilotService
                 $blocks[] = '- Ringkasan Portal (sesuai hak akses Anda): ' . implode(' | ', $summaryParts);
             }
 
+            // 1B. Live Analitik CEISA 4.0 & Radar Demurrage / Pelayaran (jika punya shipment.view)
+            if ($canShipment && Schema::hasTable('shipments')) {
+                $ceisaTrackSummary = app(\App\Services\CeisaTrackingAnalyticsService::class)->buildMoraAiSummary();
+                if ($ceisaTrackSummary !== '') {
+                    $blocks[] = $ceisaTrackSummary;
+                }
+            }
+
             // 2. Pencarian spesifik berdasarkan nomor AWB / B/L (hanya jika punya shipment.view)
             if ($canShipment && Schema::hasTable('shipments') && preg_match('/\b(M2B[-A-Z0-9]{3,}|[A-Z]{3,5}[0-9]{5,})\b/i', $text, $m)) {
                 $ref = trim($m[1]);
