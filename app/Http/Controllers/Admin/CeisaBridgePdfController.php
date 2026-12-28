@@ -32,6 +32,7 @@ class CeisaBridgePdfController extends Controller
         return response($res['body'], 200, [
             'Content-Type'        => 'application/pdf',
             'Content-Disposition' => 'inline; filename="' . ($res['filename'] ?? 'CEISA.pdf') . '"',
+            'X-Frame-Options'     => 'SAMEORIGIN',
         ]);
     }
 }

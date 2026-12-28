@@ -360,17 +360,25 @@
                                             </td>
                                             <td class="px-3 py-2 text-right whitespace-nowrap">
                                                 @if(!empty($r['pdf_path']))
-                                                    <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'respon', 'path' => $r['pdf_path']]) }}"
-                                                       target="_blank"
-                                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold transition">
+                                                    @php
+                                                        $ceisaPdfUrl = route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'respon', 'path' => $r['pdf_path']]);
+                                                        $ceisaPdfTitle = 'CEISA ' . ($r['keterangan'] ?? 'Respon') . ' · ' . ($r['nomor'] ?? $shipment->ceisa_nomor_aju);
+                                                    @endphp
+                                                    <button type="button"
+                                                       @click="$dispatch('open-doc-viewer', { url: @js($ceisaPdfUrl), title: @js($ceisaPdfTitle) })"
+                                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-bold transition cursor-pointer">
                                                         📄 PDF
-                                                    </a>
+                                                    </button>
                                                 @elseif(!empty($r['kode_billing']))
-                                                    <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'billing', 'kode' => $r['kode_billing']]) }}"
-                                                       target="_blank"
-                                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold transition">
+                                                    @php
+                                                        $ceisaBillUrl = route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'billing', 'kode' => $r['kode_billing']]);
+                                                        $ceisaBillTitle = 'CEISA Billing · ' . $r['kode_billing'];
+                                                    @endphp
+                                                    <button type="button"
+                                                       @click="$dispatch('open-doc-viewer', { url: @js($ceisaBillUrl), title: @js($ceisaBillTitle) })"
+                                                       class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-[11px] font-bold transition cursor-pointer">
                                                         💳 Billing
-                                                    </a>
+                                                    </button>
                                                 @else
                                                     <span class="text-slate-300 text-[11px]">—</span>
                                                 @endif
@@ -409,18 +417,18 @@
                         </div>
                         <div class="flex flex-wrap items-center gap-2">
                             @if($cKodeBilling)
-                                <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'billing', 'kode' => $cKodeBilling]) }}"
-                                   target="_blank"
-                                   class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-bold transition">
+                                <button type="button"
+                                   @click="$dispatch('open-doc-viewer', { url: @js(route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'billing', 'kode' => $cKodeBilling])), title: @js('CEISA Billing · ' . $cKodeBilling) })"
+                                   class="px-3 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-bold transition cursor-pointer">
                                     💳 PDF Billing
-                                </a>
+                                </button>
                             @endif
                             @if($cIsH2h)
-                                <a href="{{ route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'formulir']) }}"
-                                   target="_blank"
-                                   class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition">
+                                <button type="button"
+                                   @click="$dispatch('open-doc-viewer', { url: @js(route('admin.shipments.ceisa-pdf', ['shipment' => $shipment->id, 'kind' => 'formulir'])), title: @js('CEISA Formulir · ' . $shipment->ceisa_nomor_aju) })"
+                                   class="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-blue-800 text-xs font-bold transition cursor-pointer">
                                     📑 Formulir PIB/PEB
-                                </a>
+                                </button>
                             @endif
                             @if(!empty($cPayload['ceisa_url']))
                                 <a href="{{ $cPayload['ceisa_url'] }}" target="_blank"
