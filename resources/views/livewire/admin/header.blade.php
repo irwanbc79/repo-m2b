@@ -51,6 +51,34 @@
         {{-- 1B. WIDGET GABUNGAN: JADWAL SHOLAT + KALENDER HIJRIAH + HARI LIBUR --}}
         @include('partials.holiday-header-widget', ['showPrayer' => true])
 
+        {{-- 1C. TOMBOL MORA AI & CHAT INTERNAL DI TOPBAR (Bersih, tidak menutupi konten pojok kanan bawah) --}}
+        @unless(auth()->user()->hasRole(['konsultan_pajak', 'auditor']))
+        <div class="flex items-center gap-1.5"
+             x-data="{ chatUnread: 0 }"
+             @internal-chat-unread.window="chatUnread = $event.detail?.total ?? 0">
+            <button type="button"
+                    @click="window.dispatchEvent(new CustomEvent('toggle-mora-ai'))"
+                    title="MORA AI — Expert System Logistik & Kepabeanan M2B"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-extrabold text-white shadow-xs transition hover:opacity-95 cursor-pointer"
+                    style="background: linear-gradient(135deg, #4f46e5 0%, #0f2c59 100%);">
+                <span>✨</span>
+                <span class="hidden xl:inline">MORA AI</span>
+            </button>
+            <button type="button"
+                    @click="window.dispatchEvent(new CustomEvent('toggle-internal-chat'))"
+                    title="Chat Internal Tim M2B"
+                    class="relative inline-flex items-center justify-center w-9 h-9 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 transition cursor-pointer">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                        d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
+                </svg>
+                <span x-show="chatUnread > 0" x-cloak
+                      x-text="chatUnread > 9 ? '9+' : chatUnread"
+                      class="absolute -top-1 -right-1 min-w-4 h-4 px-1 bg-rose-600 text-white text-[9px] font-black rounded-full flex items-center justify-center border border-white"></span>
+            </button>
+        </div>
+        @endunless
+
         {{-- 2. NOTIFIKASI --}}
         @unless(auth()->user()->hasRole(['konsultan_pajak', 'auditor']))
         <livewire:admin.notification-dropdown />

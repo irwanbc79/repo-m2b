@@ -429,6 +429,52 @@ class MoraLeadManager extends Component
         $this->refreshStats();
     }
 
+    public function sendWaSticker(string $slug): void
+    {
+        if (!$this->selectedLeadId) {
+            return;
+        }
+        $cleanSlug = preg_replace('/[^a-z0-9\-]/', '', strtolower(trim($slug)));
+        $absPath = public_path("stickers/m2b/{$cleanSlug}.webp");
+        if ($cleanSlug === '' || !file_exists($absPath)) {
+            session()->flash('error', 'Stiker tidak ditemukan.');
+            return;
+        }
+
+        $lead = MoraLeadNotification::find($this->selectedLeadId);
+        if (!$lead || !$lead->hasValidPhone()) {
+            session()->flash('error', 'Lead ini tidak memiliki nomor WhatsApp yang valid.');
+            return;
+        }
+
+        $waService = app(WhatsAppCloudService::class);
+        if (!$waService->isConfigured()) {
+            session()->flash('error', 'WhatsApp Cloud API belum aktif.');
+            return;
+        }
+
+        $publicUrl = asset("stickers/m2b/{$cleanSlug}.webp");
+        $msg = $waService->sendMedia(
+            $lead->phone,
+            'sticker',
+            $publicUrl,
+            '',
+            "{$cleanSlug}.webp",
+            'image/webp',
+            $lead,
+            auth()->id()
+        );
+
+        if ($msg->status === 'failed') {
+            session()->flash('error', 'Gagal mengirim stiker: ' . ($msg->error_message ?? 'Unknown error'));
+        } else {
+            session()->flash('message', '🎭 Stiker M2B terkirim ke ' . $lead->name . '.');
+        }
+
+        $this->refreshStats();
+        $this->selectLead($lead->id);
+    }
+
     public function sendWaReply(): void
     {
         if (!$this->selectedLeadId) {
@@ -437,11 +483,11 @@ class MoraLeadManager extends Component
 
         $this->validate([
             'waReplyText'  => $this->waAttachment ? 'nullable|string|max:2000' : 'required|string|max:2000',
-            'waAttachment' => 'nullable|file|max:10240|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,zip',
+            'waAttachment' => 'nullable|file|max:10240|mimes:jpg,jpeg,png,webp,pdf,doc,docx,xls,xlsx,zip,ogg,webm,mp3,m4a,wav,mp4',
         ], [
             'waReplyText.required' => 'Tulis pesan balasan atau pilih lampiran terlebih dahulu.',
             'waAttachment.max'     => 'Ukuran lampiran maksimal 10MB.',
-            'waAttachment.mimes'   => 'Lampiran harus berupa gambar (JPG/PNG/WEBP), PDF, Office, atau ZIP.',
+            'waAttachment.mimes'   => 'Lampiran harus berupa gambar, audio voice note, PDF, Office, atau ZIP.',
         ]);
 
         $lead = MoraLeadNotification::find($this->selectedLeadId);
@@ -459,7 +505,9 @@ class MoraLeadManager extends Component
                 $origName = (string) $this->waAttachment->getClientOriginalName();
                 $storedPath = $this->waAttachment->store('wa-attachments', 'public');
                 $publicUrl = asset('storage/' . $storedPath);
-                $mediaType = str_starts_with($mime, 'image/') ? 'image' : 'document';
+                $mediaType = str_starts_with($mime, 'image/')
+                    ? 'image'
+                    : (str_starts_with($mime, 'audio/') || str_contains(strtolower($origName), 'voicenote') ? 'audio' : 'document');
 
                 $msg = $waService->sendMedia(
                     $lead->phone,

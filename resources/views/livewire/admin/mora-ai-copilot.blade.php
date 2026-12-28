@@ -1,4 +1,4 @@
-<div>
+<div x-on:toggle-mora-ai.window="$wire.toggleOpen()">
     @if($enabled)
     <style>
         .mora-ai-fab {
@@ -49,14 +49,7 @@
         }
     </style>
 
-    {{-- Floating Trigger Button (tepat di atas bubble Chat Internal) --}}
-    <button type="button"
-            wire:click="toggleOpen"
-            title="MORA AI Expert System — Asisten Logistik & Kepabeanan M2B"
-            class="mora-ai-fab w-14 h-14 rounded-full text-white shadow-2xl flex items-center justify-center transition hover:scale-105 cursor-pointer"
-            style="background: linear-gradient(135deg, #4f46e5 0%, #0f2c59 100%); border: 2px solid rgba(255,255,255,0.25);">
-        <span class="text-xl leading-none">✨</span>
-    </button>
+    {{-- Trigger MORA AI dipindahkan ke Header Topbar (event: toggle-mora-ai) agar tidak menutupi tombol aksi pojok kanan bawah --}}
 
     {{-- Backdrop saat Mode 3/4 Layar --}}
     @if($isOpen)
@@ -69,7 +62,7 @@
         <div class="mora-ai-window bg-white shadow-2xl border border-slate-200 flex flex-col overflow-hidden"
              style="{{ $isExpanded
                 ? 'position: fixed; top: 6vh; left: 50%; transform: translateX(-50%); width: 78vw; max-width: 1120px; height: 86vh; border-radius: 1.25rem; z-index: 9200;'
-                : 'position: fixed; bottom: 5.5rem; right: 5.5rem; width: 27rem; max-width: calc(100vw - 2rem); height: 36rem; max-height: calc(100vh - 7rem); border-radius: 1rem; z-index: 9200;' }}">
+                : 'position: fixed; top: 4.5rem; right: 1.5rem; width: 27rem; max-width: calc(100vw - 2rem); height: 36rem; max-height: calc(100vh - 6rem); border-radius: 1rem; z-index: 9200;' }}">
 
             {{-- Header --}}
             <div class="px-4 py-3 text-white flex items-center justify-between gap-2 shrink-0"

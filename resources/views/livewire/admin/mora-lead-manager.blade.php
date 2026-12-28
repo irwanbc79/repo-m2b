@@ -573,9 +573,28 @@
                 <div class="flex-1 flex flex-col xl:flex-row overflow-hidden" style="min-height: 0;">
 
                     {{-- CENTER PANEL: Full-Height Comfortable WhatsApp Chat --}}
-                    <div :class="mobileTab === 'chat' ? 'flex' : 'hidden xl:flex'" class="flex-col overflow-hidden border-r border-slate-200" style="flex: 1 1 0%; min-width: 0; background-color: #f3efe8;">
+                    <div :class="mobileTab === 'chat' ? 'flex' : 'hidden xl:flex'"
+                         x-data="{ showChatSearch: false, chatSearch: '' }"
+                         class="flex-col overflow-hidden border-r border-slate-200" style="flex: 1 1 0%; min-width: 0; background-color: #f3efe8;">
                         @if($selectedLead->hasValidPhone())
-                            {{-- Live Chat Messages (Auto-scroll ke pesan terbaru saat dibuka / ganti kontak / pesan baru masuk) --}}
+                            {{-- Mini Search Bar di dalam Chat --}}
+                            <div class="px-3 py-1.5 bg-white/90 border-b border-slate-200 flex items-center justify-between gap-2 shrink-0">
+                                <div class="flex items-center gap-2 flex-1 min-w-0">
+                                    <button type="button" @click="showChatSearch = !showChatSearch; if (!showChatSearch) chatSearch = '';"
+                                            class="text-[11px] font-bold text-slate-600 hover:text-indigo-700 flex items-center gap-1 shrink-0">
+                                        <span>🔍</span>
+                                        <span x-show="!showChatSearch">Cari di chat</span>
+                                    </button>
+                                    <input x-show="showChatSearch" x-cloak type="text" x-model="chatSearch"
+                                           placeholder="Ketik kata kunci (DO, billing, kontainer...)"
+                                           class="text-xs border border-slate-300 rounded-lg px-2.5 py-1 bg-slate-50 focus:bg-white flex-1 min-w-0 focus:outline-none">
+                                    <button x-show="showChatSearch && chatSearch !== ''" x-cloak type="button" @click="chatSearch = ''"
+                                            class="text-xs text-slate-400 hover:text-rose-600 font-bold">✕</button>
+                                </div>
+                                <span class="text-[10px] text-slate-400 shrink-0">{{ $selectedLead->waMessages->count() }} pesan</span>
+                            </div>
+
+                            {{-- Live Chat Messages (Auto-scroll + Pemisah Tanggal + Filter Cari) --}}
                             <div wire:poll.8s
                                  wire:key="wa-chat-scroll-{{ $selectedLead->id }}"
                                  x-data="{
@@ -601,12 +620,30 @@
                                     }
                                  }"
                                  class="flex-1 overflow-y-auto p-4 space-y-3">
+                                @php $prevDateKey = null; @endphp
                                 @forelse($selectedLead->waMessages as $msg)
                                     @php
                                         $replyCtx = $msg->getReplyContext();
                                         $isFwd = $msg->isForwarded();
+                                        $msgDt = ($msg->wa_timestamp ?? $msg->created_at)?->timezone(config('app.timezone', 'Asia/Jakarta'));
+                                        $dateKey = $msgDt ? $msgDt->format('Y-m-d') : null;
+                                        $showDatePill = $dateKey && $dateKey !== $prevDateKey;
+                                        $prevDateKey = $dateKey;
+                                        $dateLabel = $msgDt
+                                            ? ($msgDt->isToday() ? 'Hari Ini' : ($msgDt->isYesterday() ? 'Kemarin' : $msgDt->translatedFormat('d M Y')))
+                                            : '';
+                                        $msgSearchBlob = strtolower(trim((string) ($msg->body ?? '') . ' ' . ($msg->sender_name ?? '')));
                                     @endphp
-                                    <div data-wa-msg class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }} group">
+                                    @if($showDatePill)
+                                        <div x-show="chatSearch === ''" class="flex justify-center my-2">
+                                            <span class="px-3 py-1 rounded-full text-[10px] font-bold bg-white/90 text-slate-600 border border-slate-200 shadow-xs">
+                                                {{ $dateLabel }}
+                                            </span>
+                                        </div>
+                                    @endif
+                                    <div data-wa-msg
+                                         x-show="chatSearch === '' || @js($msgSearchBlob).includes(chatSearch.toLowerCase())"
+                                         class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }} group">
                                         <div class="rounded-2xl px-3.5 py-2.5 text-xs shadow-sm" style="max-width: 82%; {{ $msg->isInbound() ? 'background-color: #ffffff; color: #1e293b; border: 1px solid #e2e8f0; border-top-left-radius: 4px;' : 'background-color: #065f46; color: #ffffff; border-top-right-radius: 4px;' }}">
                                             @if($isFwd)
                                                 <div class="text-[10px] italic mb-1" style="{{ $msg->isInbound() ? 'color: #64748b;' : 'color: #a7f3d0;' }}">
@@ -622,6 +659,16 @@
                                                         <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #ffffff;">📱 HP M2B</span>
                                                     @elseif($msg->origin === \App\Models\WaMessage::ORIGIN_PORTAL_MANUAL)
                                                         <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #d1fae5;">Log</span>
+                                                    @endif
+                                                    @if(!empty($msg->body))
+                                                    <button type="button"
+                                                            x-data="{ copied: false }"
+                                                            @click="navigator.clipboard.writeText(@js($msg->body)); copied = true; setTimeout(() => copied = false, 1500);"
+                                                            title="Salin teks pesan"
+                                                            class="text-[10px] px-1.5 py-0.5 rounded opacity-70 hover:opacity-100 transition"
+                                                            style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #334155;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                        <span x-show="!copied">📋</span><span x-show="copied" x-cloak>✓</span>
+                                                    </button>
                                                     @endif
                                                     <button type="button" wire:click="startReplyTo({{ $msg->id }})" title="Balas / kutip pesan ini"
                                                             class="text-[10px] px-1.5 py-0.5 rounded opacity-70 hover:opacity-100 transition"
@@ -725,49 +772,148 @@
                                     </div>
                                 @endif
                                 <div wire:loading wire:target="waAttachment" class="text-[11px] text-emerald-700 font-semibold">Mengunggah lampiran...</div>
-                                <div class="flex items-end gap-2 relative" x-data="{ showEmoji: false }">
-                                    <label title="Lampirkan gambar / PDF / dokumen / stiker" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition shrink-0 flex items-center justify-center">
+                                <div class="flex items-end gap-2 relative"
+                                     x-data="{
+                                        showEmoji: false,
+                                        pickerTab: 'emoji',
+                                        recording: false,
+                                        recSec: 0,
+                                        recTimer: null,
+                                        mediaRec: null,
+                                        chunks: [],
+                                        async toggleRecord() {
+                                            if (this.recording) {
+                                                this.mediaRec?.stop();
+                                                this.recording = false;
+                                                clearInterval(this.recTimer);
+                                                return;
+                                            }
+                                            if (!navigator.mediaDevices?.getUserMedia) {
+                                                alert('Browser ini tidak mendukung rekaman suara.');
+                                                return;
+                                            }
+                                            try {
+                                                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                                                const mime = MediaRecorder.isTypeSupported('audio/ogg;codecs=opus') ? 'audio/ogg' : (MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4');
+                                                this.chunks = [];
+                                                this.mediaRec = new MediaRecorder(stream, { mimeType: mime });
+                                                this.mediaRec.ondataavailable = e => { if (e.data.size > 0) this.chunks.push(e.data); };
+                                                this.mediaRec.onstop = () => {
+                                                    stream.getTracks().forEach(t => t.stop());
+                                                    const ext = mime.includes('ogg') ? 'ogg' : (mime.includes('webm') ? 'webm' : 'm4a');
+                                                    const file = new File(this.chunks, 'voicenote-' + Date.now() + '.' + ext, { type: mime });
+                                                    $wire.upload('waAttachment', file);
+                                                };
+                                                this.mediaRec.start();
+                                                this.recording = true;
+                                                this.recSec = 0;
+                                                this.recTimer = setInterval(() => this.recSec++, 1000);
+                                            } catch (err) {
+                                                alert('Izin mikrofon ditolak atau tidak tersedia.');
+                                            }
+                                        },
+                                        handlePaste(e) {
+                                            const items = e.clipboardData?.items || [];
+                                            for (const item of items) {
+                                                if (item.type && item.type.startsWith('image/')) {
+                                                    const file = item.getAsFile();
+                                                    if (file) {
+                                                        e.preventDefault();
+                                                        $wire.upload('waAttachment', file);
+                                                        break;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                     }">
+                                    <label title="Lampirkan gambar / PDF / dokumen / audio" class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition shrink-0 flex items-center justify-center">
                                         📎
-                                        <input type="file" wire:model="waAttachment" class="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.zip">
+                                        <input type="file" wire:model="waAttachment" class="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx,.zip,.ogg,.webm,.mp3,.m4a">
                                     </label>
 
-                                    {{-- Tombol Emoji & Quick Reaction Picker --}}
+                                    {{-- Tombol Voice Note (Rekam Suara) --}}
+                                    <button type="button" @click="toggleRecord()"
+                                            :title="recording ? 'Klik untuk berhenti merekam' : 'Rekam Voice Note (Pesan Suara)'"
+                                            :class="recording ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'"
+                                            class="px-3 py-2.5 rounded-xl text-xs font-bold transition shrink-0 flex items-center gap-1 justify-center">
+                                        <span x-show="!recording">🎤</span>
+                                        <span x-show="recording" x-cloak>⏹ <span x-text="recSec + 's'"></span></span>
+                                    </button>
+
+                                    {{-- Tombol Emoji & Stiker M2B Picker (2 Tab) --}}
                                     <div class="relative shrink-0">
-                                        <button type="button" @click="showEmoji = !showEmoji" title="Pilih Emoji & Respon Cepat"
+                                        <button type="button" @click="showEmoji = !showEmoji" title="Emoji & Stiker M2B"
                                             class="bg-slate-100 hover:bg-slate-200 text-slate-600 px-3 py-2.5 rounded-xl text-sm font-bold transition flex items-center justify-center">
                                             😊
                                         </button>
-                                        <div x-show="showEmoji" @click.away="showEmoji = false" style="display: none; bottom: 48px; left: 0; width: 270px; z-index: 40;"
-                                             class="absolute bg-white border border-slate-200 rounded-2xl shadow-xl p-3 space-y-2.5">
-                                            <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Emoji Populer</p>
-                                            <div class="grid grid-cols-6 gap-1">
-                                                @foreach(['🙏','🙏🏻','👍','👍🏻','👌','🤝','😊','😁','✅','📦','🚢','✈️','🚛','📄','🧾','💰','⏰','📍','📞','🔥','🎉','💪','⭐','❤️'] as $em)
-                                                    <button type="button"
-                                                        @click="$wire.set('waReplyText', ($wire.waReplyText || '') + '{{ $em }}'); showEmoji = false;"
-                                                        class="text-lg hover:bg-slate-100 rounded-lg p-1 transition text-center">{{ $em }}</button>
-                                                @endforeach
+                                        <div x-show="showEmoji" @click.away="showEmoji = false" style="display: none; bottom: 48px; left: 0; width: 310px; z-index: 40;"
+                                             class="absolute bg-white border border-slate-200 rounded-2xl shadow-xl overflow-hidden">
+                                            <div class="grid grid-cols-2 border-b border-slate-100 bg-slate-50 text-xs font-extrabold">
+                                                <button type="button" @click="pickerTab = 'emoji'"
+                                                        :class="pickerTab === 'emoji' ? 'bg-white text-indigo-700 border-b-2 border-indigo-600' : 'text-slate-500'"
+                                                        class="py-2 transition">😊 Emoji</button>
+                                                <button type="button" @click="pickerTab = 'sticker'"
+                                                        :class="pickerTab === 'sticker' ? 'bg-white text-emerald-700 border-b-2 border-emerald-600' : 'text-slate-500'"
+                                                        class="py-2 transition">🎭 Stiker M2B</button>
                                             </div>
-                                            <div class="pt-2 border-t border-slate-100 space-y-1">
-                                                <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Balasan Cepat</p>
-                                                @foreach([
-                                                    'Siap Pak/Bu, segera kami proses 🙏',
-                                                    'Baik, terima kasih infonya 👍',
-                                                    'Mohon ditunggu sebentar ya Pak/Bu ⏰',
-                                                    'Dokumen sudah kami terima dengan baik 📄✅'
-                                                ] as $quickTxt)
-                                                    <button type="button"
-                                                        @click="$wire.set('waReplyText', '{{ $quickTxt }}'); showEmoji = false;"
-                                                        class="w-full text-left text-[11px] text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 px-2 py-1.5 rounded-lg transition truncate">
-                                                        {{ $quickTxt }}
-                                                    </button>
-                                                @endforeach
+
+                                            {{-- Tab Emoji --}}
+                                            <div x-show="pickerTab === 'emoji'" class="p-3 space-y-2.5">
+                                                <div class="grid grid-cols-6 gap-1">
+                                                    @foreach(['🙏','🙏🏻','👍','👍🏻','👌','🤝','😊','😁','✅','📦','🚢','✈️','🚛','📄','🧾','💰','⏰','📍','📞','🔥','🎉','💪','⭐','❤️'] as $em)
+                                                        <button type="button"
+                                                            @click="$wire.set('waReplyText', ($wire.waReplyText || '') + '{{ $em }}'); showEmoji = false;"
+                                                            class="text-lg hover:bg-slate-100 rounded-lg p-1 transition text-center">{{ $em }}</button>
+                                                    @endforeach
+                                                </div>
+                                                <div class="pt-2 border-t border-slate-100 space-y-1">
+                                                    <p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Balasan Cepat</p>
+                                                    @foreach([
+                                                        'Siap Pak/Bu, segera kami proses 🙏',
+                                                        'Baik, terima kasih infonya 👍',
+                                                        'Mohon ditunggu sebentar ya Pak/Bu ⏰',
+                                                        'Dokumen sudah kami terima dengan baik 📄✅'
+                                                    ] as $quickTxt)
+                                                        <button type="button"
+                                                            @click="$wire.set('waReplyText', '{{ $quickTxt }}'); showEmoji = false;"
+                                                            class="w-full text-left text-[11px] text-slate-700 hover:bg-emerald-50 hover:text-emerald-800 px-2 py-1.5 rounded-lg transition truncate">
+                                                            {{ $quickTxt }}
+                                                        </button>
+                                                    @endforeach
+                                                </div>
+                                            </div>
+
+                                            {{-- Tab Stiker M2B (1-Klik Langsung Kirim!) --}}
+                                            <div x-show="pickerTab === 'sticker'" x-cloak class="p-3 space-y-2">
+                                                <p class="text-[10px] font-bold text-slate-400">Klik 1× untuk langsung kirim stiker ke WhatsApp:</p>
+                                                <div class="grid grid-cols-2 gap-2 max-h-60 overflow-y-auto">
+                                                    @foreach([
+                                                        ['terima-kasih', 'Terima Kasih'],
+                                                        ['siap-proses', 'Siap Proses'],
+                                                        ['dokumen-diterima', 'Dokumen OK'],
+                                                        ['sppb-released', 'SPPB Released'],
+                                                        ['mohon-ditunggu', 'Mohon Ditunggu'],
+                                                        ['on-the-way', 'On The Way'],
+                                                        ['selamat-pagi', 'Selamat Pagi'],
+                                                        ['assalamualaikum', "Assalamu'alaikum"],
+                                                    ] as [$sSlug, $sName])
+                                                        <button type="button"
+                                                                wire:click="sendWaSticker('{{ $sSlug }}')"
+                                                                @click="showEmoji = false"
+                                                                class="p-1.5 rounded-xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50 transition flex flex-col items-center gap-1">
+                                                            <img src="{{ asset('stickers/m2b/' . $sSlug . '.webp') }}" alt="{{ $sName }}" style="width: 82px; height: 82px; object-fit: contain;" loading="lazy">
+                                                            <span class="text-[10px] font-bold text-slate-600">{{ $sName }}</span>
+                                                        </button>
+                                                    @endforeach
+                                                </div>
                                             </div>
                                         </div>
                                     </div>
 
                                     <textarea wire:model="waReplyText" rows="2"
+                                        x-on:paste="handlePaste($event)"
                                         x-on:keydown.enter="if (!$event.shiftKey) { $event.preventDefault(); $wire.sendWaReply(); }"
-                                        placeholder="Ketik balasan WhatsApp ke {{ $selectedLead->name }}..."
+                                        placeholder="Ketik balasan atau Cmd+V tempel screenshot untuk {{ $selectedLead->name }}..."
                                         class="text-xs border border-slate-200 rounded-xl px-3 py-2.5 flex-1 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-300 resize-none"></textarea>
                                     <button type="submit" wire:loading.attr="disabled"
                                         class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-sm shrink-0 disabled:opacity-50">

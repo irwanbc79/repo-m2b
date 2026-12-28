@@ -85,8 +85,10 @@
             } catch (e) { /* bunyi gagal bukan alasan fitur chat ikut rusak */ }
         }
      }"
-     @chat-masuk.window="bunyi()">
+     @chat-masuk.window="bunyi()"
+     @toggle-internal-chat.window="$wire.toggle()">
     @if($aktif)
+    <div x-effect="window.dispatchEvent(new CustomEvent('internal-chat-unread', { detail: { total: {{ (int) ($total ?? 0) }} } }))"></div>
 
     {{-- ══════════ PANEL ══════════ --}}
     @if($terbuka)
@@ -94,9 +96,9 @@
          ini tidak meng-generate bottom-24/right-6 (terverifikasi nol di
          public/build), sehingga panel akan melayang tanpa posisi. --}}
     <div class="m2b-internal-chat-panel bg-white rounded-xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden"
-         style="position: fixed; bottom: 6rem; right: 1.5rem; z-index: 9000;
+         style="position: fixed; top: 4.5rem; right: 1.5rem; z-index: 9000;
                 width: 22rem; max-width: calc(100vw - 3rem);
-                height: 30rem; max-height: calc(100vh - 8rem);"
+                height: 30rem; max-height: calc(100vh - 6rem);"
          x-data="{
              menyeret: false,
              dragCounter: 0,
@@ -454,24 +456,7 @@
         </div>
     </template>
 
-    {{-- ══════════ TOMBOL MENGAMBANG ══════════ --}}
-    <button wire:click="toggle"
-        class="m2b-internal-chat-fab w-14 h-14 rounded-full bg-blue-600 hover:bg-blue-700 text-white shadow-2xl flex items-center justify-center transition"
-        style="position: fixed; bottom: 1.5rem; right: 1.5rem; z-index: 9000;"
-        title="Chat Internal">
-        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.86 9.86 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"/>
-        </svg>
-
-        @if($total > 0 && ! $terbuka)
-            {{-- Posisi lencana juga inline, alasan sama dengan tombolnya. --}}
-            <span class="min-w-6 h-6 px-1.5 bg-red-500 text-white text-[11px] font-black rounded-full flex items-center justify-center border-2 border-white animate-pulse"
-                  style="position: absolute; top: -0.25rem; right: -0.25rem;">
-                {{ $total > 9 ? '9+' : $total }}
-            </span>
-        @endif
-    </button>
+    {{-- Trigger Chat Internal dipindahkan ke Header Topbar (event: toggle-internal-chat) agar tidak menutupi tombol aksi pojok kanan bawah --}}
 
     {{-- Gulir otomatis ke pesan terbaru setiap panel dibuka atau pesan diperbarui --}}
     <script>
