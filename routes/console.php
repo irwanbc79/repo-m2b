@@ -108,3 +108,10 @@ Schedule::command('tracking:check-demurrage-alerts')
     ->withoutOverlapping()
     ->timezone('Asia/Jakarta');
 
+// 12. Bank Rate Freight: perbarui Kurs Jual BI & pindai email rate baru tiap pagi 08:25 WIB.
+Schedule::command('freight:scan-rates --limit=15 --days=30 --refresh-bi')
+    ->dailyAt('08:25')
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->timezone('Asia/Jakarta');
+

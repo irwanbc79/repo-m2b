@@ -472,6 +472,48 @@ class MoraAiCopilotService
                 }
             }
 
+            // 4b. Konteks Bank Rate Freight (Freight Rate Intelligence + Kurs Jual BI)
+            if ($canShipment && Schema::hasTable('freight_rates')
+                && preg_match('/\b(rate|tarif|freight|ongkir|harga|20gp|40hq|40gp|fcl|lcl|air cargo|airfreight|trucking|door to door|port to port|shipping line|carrier|nansha|shanghai|shenzhen|qingdao|ningbo|belawan|jakarta|port klang|kurs bi)\b/i', $lower)) {
+                $usdBi = app(BiExchangeRateService::class)->getCurrentUsdRate();
+                $activeRates = \App\Models\FreightRate::where('status', 'active')
+                    ->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>=', today()))
+                    ->orderByRaw('CASE WHEN COALESCE(rate_20gp, rate_single, rate_40hq, rate_40gp) IS NULL THEN 1 ELSE 0 END ASC')
+                    ->orderByRaw('COALESCE(rate_20gp, rate_single, rate_40hq, rate_40gp) ASC')
+                    ->limit(15)
+                    ->get();
+
+                if ($activeRates->isNotEmpty()) {
+                    $blocks[] = sprintf(
+                        '- Bank Rate Freight Aktif M2B (Acuan Kurs Jual BI: Rp %s/USD + Buffer Rp %s = Efektif Rp %s/USD):',
+                        number_format($usdBi->sell_rate, 0, ',', '.'),
+                        number_format($usdBi->buffer_idr ?? 0, 0, ',', '.'),
+                        number_format($usdBi->effectiveRate(), 0, ',', '.')
+                    );
+                    foreach ($activeRates as $fr) {
+                        $priceParts = [];
+                        if ($fr->rate_20gp) $priceParts[] = "20GP {$fr->currency} " . number_format($fr->rate_20gp, 0);
+                        if ($fr->rate_40hq) $priceParts[] = "40HQ {$fr->currency} " . number_format($fr->rate_40hq, 0);
+                        if ($fr->rate_40gp && !$fr->rate_40hq) $priceParts[] = "40GP {$fr->currency} " . number_format($fr->rate_40gp, 0);
+                        if ($fr->rate_single) $priceParts[] = "{$fr->currency} " . number_format($fr->rate_single, 2) . '/' . ($fr->unit_type ?: 'unit');
+                        $priceStr = !empty($priceParts) ? implode(', ', $priceParts) : 'Rate by Inquiry';
+                        $blocks[] = sprintf(
+                            '  • [%s · %s] %s → %s | %s (%s, %s) | %s | T/T: %s | Valid s/d: %s',
+                            $fr->modeLabel(),
+                            $fr->serviceShortLabel(),
+                            $fr->origin_port,
+                            $fr->destination_port,
+                            $fr->carrier_name ?: '-',
+                            $fr->agent_company ?: '-',
+                            $fr->trust_level,
+                            $priceStr,
+                            $fr->transit_label ?: ($fr->transit_days ? $fr->transit_days . ' hari' : '-'),
+                            $fr->valid_until ? $fr->valid_until->format('d M Y') : '-'
+                        );
+                    }
+                }
+            }
+
             // 5. Laporan Laba / Profit per Shipment (KHUSUS role eksekutif / finance yang berhak atas ProfitReport)
             if ($canProfit && Schema::hasTable('shipments') && Schema::hasTable('invoices') && Schema::hasTable('job_costs')
                 && preg_match('/\b(profit|laba|untung|margin|rugi|loss|omzet|revenue|pendapatan|cost|biaya|terbesar|tertinggi|terendah|ranking|top|kinerja|eksekutif)\b/i', $lower)) {
