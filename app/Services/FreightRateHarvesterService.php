@@ -324,7 +324,7 @@ Tugasmu: analisis email masuk dan tentukan apakah email tersebut adalah PENAWARA
 
 ATURAN PENTING:
 1. Jika email adalah INQUIRY DARI CUSTOMER yang minta harga ke M2B, atau email tagihan/invoice/DO/BL/iklan non-freight/penawaran membership jaringan logistik tanpa harga & tanpa jadwal kapal -> kembalikan {"is_freight_rate_offer": false, "rates": []}.
-2. Jika email adalah penawaran rate/jadwal kapal/airfreight/trucking dari carrier/agent -> set "is_freight_rate_offer": true dan ekstrak setiap rute/opsi carrier menjadi 1 objek di array "rates" (maksimal 12 baris paling relevan per email).
+2. Jika email adalah penawaran rate/jadwal kapal/airfreight/trucking dari carrier/agent -> set "is_freight_rate_offer": true dan ekstrak setiap rute/opsi carrier menjadi 1 objek di array "rates" (maksimal 8 baris paling relevan/termurah per email agar JSON selalu ringkas dan utuh).
 3. Kenali mekanisme layanan ("service_type"): "port_to_port" (default jika O/F atau airport-to-airport), "port_to_door", "door_to_port", atau "door_to_door".
 4. Kenali moda ("transport_mode"): "sea_fcl", "sea_lcl", "air", atau "land".
 5. Ekstrak nomor telepon/WhatsApp pengirim dari tanda tangan email jika ada ke "agent_phone".
@@ -384,7 +384,7 @@ PROMPT;
                         ['role' => 'user', 'content' => $userPrompt],
                     ],
                     'temperature' => 0.1,
-                    'max_tokens'  => 1800,
+                    'max_tokens'  => 3000,
                 ]);
 
             if (!$resp->successful()) {
