@@ -164,6 +164,17 @@ class Reports extends Component
         if ($this->activeTab === 'cargo') {
             return $this->exportCargoPDF();
         }
+        if ($this->activeTab === 'ceisa_tracking') {
+            $data = $this->getCeisaTrackingData();
+            $data['startDate'] = $this->startDate;
+            $data['endDate'] = $this->endDate;
+            $data['generatedAt'] = now()->timezone('Asia/Jakarta')->format('d/m/Y H:i');
+
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('exports.report-ceisa-tracking-pdf', $data);
+            $pdf->setPaper('a4', 'landscape');
+            $filename = 'Laporan_CEISA_Tracking_' . Carbon::parse($this->startDate)->format('Ymd') . '_' . Carbon::parse($this->endDate)->format('Ymd') . '.pdf';
+            return response()->streamDownload(fn() => print($pdf->output()), $filename);
+        }
 
         $data = $this->getExecutiveData();
         $data['startDate'] = $this->startDate;

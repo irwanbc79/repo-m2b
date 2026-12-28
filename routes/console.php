@@ -102,3 +102,9 @@ Schedule::command('ceisa:sync-active-shipments')
     ->runInBackground()
     ->timezone('Asia/Jakarta');
 
+// 11. Alarm harian anti-demurrage tiap 08:15 WIB (0 kredit API — baca dari DB lokal).
+Schedule::command('tracking:check-demurrage-alerts')
+    ->dailyAt('08:15')
+    ->withoutOverlapping()
+    ->timezone('Asia/Jakarta');
+

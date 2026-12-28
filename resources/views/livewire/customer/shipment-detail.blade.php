@@ -183,31 +183,42 @@
         </div>
     </div>
 
-    {{-- 🚢 LACAK POSISI KAPAL & KONTAINER (Read-Only untuk Customer) --}}
+    {{-- 🚢 / ✈️ LACAK POSISI KAPAL, KONTAINER & KARGO UDARA (Read-Only untuk Customer) --}}
     @php
         $ctPayload = is_array($shipment->tracking_payload) ? $shipment->tracking_payload : [];
         $ctEvents = (array) ($ctPayload['events'] ?? []);
         $ctVessels = (array) ($ctPayload['vessels'] ?? []);
         $ctMapPoints = (array) ($ctPayload['map_points'] ?? []);
+        $ctAllContainers = (array) ($ctPayload['all_containers'] ?? []);
+        $ctIsAir = ($ctPayload['mode'] ?? '') === 'air' || strtolower((string) ($shipment->shipment_type ?? '')) === 'air';
         $ctProgress = (int) ($ctPayload['progress'] ?? 0);
-        $ctPodName = $ctPayload['pod']['name'] ?? $shipment->destination ?? 'Pelabuhan Tujuan';
+        $ctPodName = $ctPayload['pod']['name'] ?? $shipment->destination ?? ($ctIsAir ? 'Bandara Tujuan' : 'Pelabuhan Tujuan');
         $ctLatestVessel = !empty($ctVessels) ? end($ctVessels) : null;
-        $ctFriendlyStatus = $shipment->tracking_discharged_at
-            ? ('Sudah Bongkar di ' . $ctPodName)
-            : (($ctPayload['status'] ?? '') === 'delivered' ? 'Terkirim' : 'Dalam Perjalanan Laut');
+        $ctFriendlyStatus = $ctIsAir
+            ? (!empty($ctPayload['pod_is_actual']) ? ('Tiba di ' . $ctPodName) : 'Dalam Penerbangan')
+            : ($shipment->tracking_discharged_at
+                ? ('Sudah Bongkar di ' . $ctPodName)
+                : (($ctPayload['status'] ?? '') === 'delivered' ? 'Terkirim' : 'Dalam Perjalanan Laut'));
     @endphp
     @if(!empty($ctEvents))
     <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         <div class="px-6 py-4 bg-slate-50/80 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
             <div>
                 <h3 class="font-black text-slate-900 text-sm flex items-center gap-2">
-                    <span>🚢</span> Lacak Posisi Kapal &amp; Kontainer
+                    <span>{{ $ctIsAir ? '✈️' : '🚢' }}</span> {{ $ctIsAir ? 'Lacak Posisi Kargo Udara' : 'Lacak Posisi Kapal & Kontainer' }}
                 </h3>
                 <p class="text-xs text-slate-500 mt-0.5">
-                    Kontainer <b class="font-mono text-slate-800">{{ $shipment->tracking_container_no }}</b>
+                    {{ $ctIsAir ? 'MAWB' : 'Kontainer / B/L' }} <b class="font-mono text-slate-800">{{ $shipment->tracking_container_no }}</b>
                     @if($shipment->tracking_equipment) · {{ $shipment->tracking_equipment }} @endif
                     @if($shipment->tracking_carrier_name) · {{ $shipment->tracking_carrier_name }} @endif
                 </p>
+                @if(!$ctIsAir && count($ctAllContainers) > 1)
+                    <div class="flex flex-wrap items-center gap-1 mt-1.5">
+                        @foreach($ctAllContainers as $cNo)
+                            <span class="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">{{ $cNo }}</span>
+                        @endforeach
+                    </div>
+                @endif
             </div>
             <div class="flex flex-wrap items-center gap-2.5">
                 @if($ctProgress > 0)
@@ -218,7 +229,7 @@
                     <span class="text-[11px] font-bold text-slate-600">{{ $ctProgress }}%</span>
                 </div>
                 @endif
-                <span class="text-xs font-extrabold px-3 py-1 rounded-full {{ $shipment->tracking_discharged_at ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-800 border border-blue-200' }}">
+                <span class="text-xs font-extrabold px-3 py-1 rounded-full {{ ($shipment->tracking_discharged_at || !empty($ctPayload['pod_is_actual'])) ? 'bg-emerald-100 text-emerald-800 border border-emerald-200' : 'bg-blue-100 text-blue-800 border border-blue-200' }}">
                     {{ $ctFriendlyStatus }}
                 </span>
             </div>
@@ -282,10 +293,10 @@
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
                     @if($ctLatestVessel)
                     <div class="p-3 rounded-xl bg-slate-50 border border-slate-200">
-                        <span class="text-[10px] font-bold uppercase text-slate-400 block">Kapal Terkini</span>
-                        <span class="font-black text-slate-900">🚢 {{ $ctLatestVessel['name'] }}</span>
+                        <span class="text-[10px] font-bold uppercase text-slate-400 block">{{ $ctIsAir ? 'Penerbangan Terkini' : 'Kapal Terkini' }}</span>
+                        <span class="font-black text-slate-900">{{ $ctIsAir ? '✈️' : '🚢' }} {{ $ctLatestVessel['name'] }}</span>
                         @if(!empty($ctLatestVessel['voyage']))
-                            <span class="text-[11px] font-mono text-slate-500 block">Voyage: {{ $ctLatestVessel['voyage'] }}</span>
+                            <span class="text-[11px] font-mono text-slate-500 block">{{ $ctIsAir ? $ctLatestVessel['voyage'] : ('Voyage: ' . $ctLatestVessel['voyage']) }}</span>
                         @endif
                     </div>
                     @endif
@@ -306,7 +317,7 @@
             {{-- Kanan: Timeline Perjalanan Kontainer --}}
             <div class="lg:col-span-5 border border-slate-200 rounded-xl bg-slate-50/60 p-4 max-h-80 overflow-y-auto">
                 <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-3">
-                    📍 Riwayat Perjalanan Kontainer
+                    📍 {{ $ctIsAir ? 'Riwayat Perjalanan Kargo Udara' : 'Riwayat Perjalanan Kontainer' }}
                 </h4>
                 <ol class="relative border-l-2 border-slate-200 ml-2 space-y-3">
                     @foreach($ctEvents as $idx => $ev)
