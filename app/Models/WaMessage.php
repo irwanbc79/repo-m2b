@@ -62,4 +62,43 @@ class WaMessage extends Model
     {
         return $this->origin === self::ORIGIN_COEXISTENCE_ECHO;
     }
+
+    public function isForwarded(): bool
+    {
+        $raw = is_array($this->raw_payload) ? $this->raw_payload : [];
+        return !empty($raw['_forwarded_from']) || !empty($raw['context']['forwarded']);
+    }
+
+    /**
+     * Ambil metadata kutipan reply (jika pesan ini membalas pesan sebelumnya).
+     *
+     * @return array{sender: string, snippet: string}|null
+     */
+    public function getReplyContext(): ?array
+    {
+        $raw = is_array($this->raw_payload) ? $this->raw_payload : [];
+
+        if (!empty($raw['_reply_to']['snippet'])) {
+            return [
+                'sender'  => (string) ($raw['_reply_to']['sender'] ?? 'Pesan'),
+                'snippet' => (string) $raw['_reply_to']['snippet'],
+            ];
+        }
+
+        $refWamid = data_get($raw, 'context.id')
+            ?? data_get($raw, 'reply_to_message_id')
+            ?? data_get($raw, 'quoted_message_id');
+
+        if ($refWamid) {
+            $quoted = self::where('wa_message_id', $refWamid)->first(['sender_name', 'body', 'message_type', 'direction']);
+            if ($quoted) {
+                return [
+                    'sender'  => $quoted->sender_name ?: ($quoted->isInbound() ? 'Customer' : 'Tim M2B'),
+                    'snippet' => \Illuminate\Support\Str::limit(trim((string) ($quoted->body ?: ('[' . ucfirst((string) $quoted->message_type) . ']'))), 110),
+                ];
+            }
+        }
+
+        return null;
+    }
 }

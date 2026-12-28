@@ -54,6 +54,10 @@ class MoraLeadManager extends Component
     public string $selectedTemplateKey = '';
     public string $whatsappUrl = '';
     public string $waReplyText = '';
+    public ?int $replyToMessageId = null;
+    public ?array $replyToPreview = null;
+    public ?int $forwardMessageId = null;
+    public string $forwardSearch = '';
     public $waAttachment = null;
     public $waImportFile = null;
     public bool $waCloudConfigured = false;
@@ -239,6 +243,8 @@ class MoraLeadManager extends Component
             $this->newNoteText = '';
             $this->selectedTemplateKey = '';
             $this->waReplyText = '';
+            $this->replyToMessageId = null;
+            $this->replyToPreview = null;
             $this->whatsappUrl = $lead->waUrl();
         }
     }
@@ -339,6 +345,90 @@ class MoraLeadManager extends Component
     /**
      * Kirim balasan WhatsApp (teks dan/atau lampiran gambar/dokumen) langsung dari Shared Inbox MORA Leads.
      */
+    public function startReplyTo(int $messageId): void
+    {
+        $msg = WaMessage::find($messageId);
+        if (!$msg || $msg->mora_lead_id !== $this->selectedLeadId) {
+            return;
+        }
+        $this->replyToMessageId = $msg->id;
+        $this->replyToPreview = [
+            'sender'  => $msg->sender_name ?: ($msg->isInbound() ? ($msg->lead?->name ?: 'Customer') : 'Tim M2B'),
+            'snippet' => \Illuminate\Support\Str::limit(trim((string) ($msg->body ?: ('[' . ucfirst((string) $msg->message_type) . ']'))), 110),
+        ];
+    }
+
+    public function cancelReplyTo(): void
+    {
+        $this->replyToMessageId = null;
+        $this->replyToPreview = null;
+    }
+
+    public function openForwardModal(int $messageId): void
+    {
+        $msg = WaMessage::find($messageId);
+        if (!$msg) {
+            return;
+        }
+        $this->forwardMessageId = $msg->id;
+        $this->forwardSearch = '';
+    }
+
+    public function closeForwardModal(): void
+    {
+        $this->forwardMessageId = null;
+        $this->forwardSearch = '';
+    }
+
+    public function getForwardTargetsProperty()
+    {
+        if (!$this->forwardMessageId) {
+            return collect();
+        }
+        $q = MoraLeadNotification::query()
+            ->whereNotNull('phone')
+            ->where('phone', '!=', '')
+            ->orderByDesc('last_wa_message_at');
+
+        if (trim($this->forwardSearch) !== '') {
+            $term = trim($this->forwardSearch);
+            $q->where(function ($sub) use ($term) {
+                $sub->where('name', 'like', "%{$term}%")
+                    ->orWhere('phone', 'like', "%{$term}%")
+                    ->orWhere('company', 'like', "%{$term}%");
+            });
+        }
+
+        return $q->limit(20)->get(['id', 'name', 'phone', 'company']);
+    }
+
+    public function forwardToLead(int $targetLeadId): void
+    {
+        if (!$this->forwardMessageId) {
+            return;
+        }
+        $source = WaMessage::with('lead')->find($this->forwardMessageId);
+        $target = MoraLeadNotification::find($targetLeadId);
+        if (!$source || !$target || !$target->hasValidPhone()) {
+            session()->flash('error', 'Pesan atau kontak tujuan tidak valid.');
+            return;
+        }
+
+        try {
+            $msg = app(WhatsAppCloudService::class)->forwardMessage($source, $target, auth()->id());
+            if ($msg->status === 'failed') {
+                session()->flash('error', 'Gagal meneruskan pesan: ' . ($msg->error_message ?? 'Unknown error'));
+            } else {
+                session()->flash('message', '↪️ Pesan berhasil diteruskan ke ' . $target->name . '.');
+            }
+        } catch (\Throwable $e) {
+            session()->flash('error', 'Gagal meneruskan pesan: ' . $e->getMessage());
+        }
+
+        $this->closeForwardModal();
+        $this->refreshStats();
+    }
+
     public function sendWaReply(): void
     {
         if (!$this->selectedLeadId) {
@@ -382,7 +472,8 @@ class MoraLeadManager extends Component
                     auth()->id()
                 );
             } else {
-                $msg = $waService->sendText($lead->phone, $text, $lead, auth()->id());
+                $replyTarget = $this->replyToMessageId ? WaMessage::find($this->replyToMessageId) : null;
+                $msg = $waService->sendText($lead->phone, $text, $lead, auth()->id(), null, $replyTarget);
             }
 
             if ($msg->status === 'failed') {
@@ -391,6 +482,7 @@ class MoraLeadManager extends Component
                 $this->waReplyText = '';
                 $this->waAttachment = null;
                 $this->selectedTemplateKey = '';
+                $this->cancelReplyTo();
                 session()->flash('message', 'Pesan terkirim via WhatsApp Resmi M2B.');
             }
         } else {

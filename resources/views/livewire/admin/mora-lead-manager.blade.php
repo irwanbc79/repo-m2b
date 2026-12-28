@@ -602,18 +602,45 @@
                                  }"
                                  class="flex-1 overflow-y-auto p-4 space-y-3">
                                 @forelse($selectedLead->waMessages as $msg)
-                                    <div data-wa-msg class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }}">
+                                    @php
+                                        $replyCtx = $msg->getReplyContext();
+                                        $isFwd = $msg->isForwarded();
+                                    @endphp
+                                    <div data-wa-msg class="flex {{ $msg->isInbound() ? 'justify-start' : 'justify-end' }} group">
                                         <div class="rounded-2xl px-3.5 py-2.5 text-xs shadow-sm" style="max-width: 82%; {{ $msg->isInbound() ? 'background-color: #ffffff; color: #1e293b; border: 1px solid #e2e8f0; border-top-left-radius: 4px;' : 'background-color: #065f46; color: #ffffff; border-top-right-radius: 4px;' }}">
+                                            @if($isFwd)
+                                                <div class="text-[10px] italic mb-1" style="{{ $msg->isInbound() ? 'color: #64748b;' : 'color: #a7f3d0;' }}">
+                                                    ↪️ Diteruskan
+                                                </div>
+                                            @endif
                                             <div class="flex items-center justify-between gap-3 mb-1">
                                                 <span class="text-[10px] font-bold" style="{{ $msg->isInbound() ? 'color: #4f46e5;' : 'color: #a7f3d0;' }}">
                                                     {{ $msg->isInbound() ? ($msg->sender_name ?: $selectedLead->name) : ($msg->sender?->name ?: $msg->sender_name ?: 'Tim M2B') }}
                                                 </span>
-                                                @if($msg->isFromBusinessAppEcho())
-                                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #ffffff;">📱 HP M2B</span>
-                                                @elseif($msg->origin === \App\Models\WaMessage::ORIGIN_PORTAL_MANUAL)
-                                                    <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #d1fae5;">Log</span>
-                                                @endif
+                                                <div class="flex items-center gap-1">
+                                                    @if($msg->isFromBusinessAppEcho())
+                                                        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #ffffff;">📱 HP M2B</span>
+                                                    @elseif($msg->origin === \App\Models\WaMessage::ORIGIN_PORTAL_MANUAL)
+                                                        <span class="text-[9px] font-bold px-1.5 py-0.5 rounded" style="background: rgba(255,255,255,0.18); color: #d1fae5;">Log</span>
+                                                    @endif
+                                                    <button type="button" wire:click="startReplyTo({{ $msg->id }})" title="Balas / kutip pesan ini"
+                                                            class="text-[10px] px-1.5 py-0.5 rounded opacity-70 hover:opacity-100 transition"
+                                                            style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #334155;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                        ↩️
+                                                    </button>
+                                                    <button type="button" wire:click="openForwardModal({{ $msg->id }})" title="Teruskan pesan ke kontak lain"
+                                                            class="text-[10px] px-1.5 py-0.5 rounded opacity-70 hover:opacity-100 transition"
+                                                            style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #334155;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                        ↪️
+                                                    </button>
+                                                </div>
                                             </div>
+                                            @if($replyCtx)
+                                                <div class="mb-1.5 px-2.5 py-1.5 rounded-lg text-[11px]" style="border-left: 3px solid {{ $msg->isInbound() ? '#4f46e5' : '#6ee7b7' }}; background: {{ $msg->isInbound() ? '#f1f5f9' : 'rgba(255,255,255,0.14)' }};">
+                                                    <div class="font-bold text-[10px]" style="color: {{ $msg->isInbound() ? '#4f46e5' : '#a7f3d0' }};">{{ $replyCtx['sender'] }}</div>
+                                                    <div class="truncate" style="color: {{ $msg->isInbound() ? '#475569' : '#ecfdf5' }};">{{ $replyCtx['snippet'] }}</div>
+                                                </div>
+                                            @endif
                                             @if($msg->message_type === 'sticker' && $msg->media_url)
                                                 <button type="button" @click="openMedia('image', @js($msg->media_url), 'Stiker WhatsApp')" class="block my-1 cursor-pointer hover:opacity-90 transition">
                                                     <img src="{{ $msg->media_url }}" alt="Stiker WhatsApp" style="width: 124px; height: 124px; object-fit: contain; border-radius: 8px;" loading="lazy">
@@ -668,6 +695,15 @@
 
                             {{-- Sticky Modern Reply Composer --}}
                             <form wire:submit.prevent="sendWaReply" class="p-3 bg-white border-t border-slate-200 space-y-2 shrink-0">
+                                @if($replyToPreview)
+                                    <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+                                        <div class="min-w-0" style="border-left: 3px solid #4f46e5; padding-left: 8px;">
+                                            <div class="text-[10px] font-extrabold text-indigo-700">↩️ Membalas {{ $replyToPreview['sender'] }}</div>
+                                            <div class="text-[11px] text-slate-600 truncate">{{ $replyToPreview['snippet'] }}</div>
+                                        </div>
+                                        <button type="button" wire:click="cancelReplyTo" class="text-slate-400 hover:text-rose-600 font-bold px-1.5">✕</button>
+                                    </div>
+                                @endif
                                 <div class="flex items-center gap-2">
                                     <select wire:model.live="selectedTemplateKey"
                                         class="text-[11px] border border-slate-200 rounded-xl px-2.5 py-1.5 flex-1 bg-slate-50 text-slate-700 font-semibold focus:outline-none focus:bg-white">
@@ -1124,5 +1160,37 @@
             </div>
         </div>
     </div>
+
+    {{-- Modal Teruskan (Forward) Pesan WhatsApp --}}
+    @if($forwardMessageId)
+    <div class="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" wire:click.self="closeForwardModal">
+        <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-md overflow-hidden flex flex-col max-h-[80vh]">
+            <div class="px-5 py-3.5 bg-[#0F2C59] text-white flex items-center justify-between">
+                <h3 class="text-sm font-black">↪️ Teruskan Pesan ke Kontak WA</h3>
+                <button type="button" wire:click="closeForwardModal" class="text-blue-200 hover:text-white text-lg font-bold">&times;</button>
+            </div>
+            <div class="p-3 border-b border-slate-100">
+                <input type="text" wire:model.live.debounce.250ms="forwardSearch" placeholder="Cari nama, perusahaan, atau nomor WA..."
+                       class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 bg-slate-50 focus:bg-white focus:outline-none">
+            </div>
+            <div class="flex-1 overflow-y-auto divide-y divide-slate-100">
+                @forelse($this->forwardTargets as $target)
+                    <button type="button"
+                            wire:click="forwardToLead({{ $target->id }})"
+                            wire:confirm="Teruskan pesan ini ke {{ $target->name }} ({{ $target->phone }})?"
+                            class="w-full text-left px-4 py-3 hover:bg-emerald-50 flex items-center justify-between gap-2 transition">
+                        <div class="min-w-0">
+                            <div class="text-xs font-bold text-slate-900 truncate">{{ $target->name }}</div>
+                            <div class="text-[11px] text-slate-500 truncate">{{ $target->phone }} @if($target->company) · {{ $target->company }} @endif</div>
+                        </div>
+                        <span class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-emerald-600 text-white shrink-0">Kirim ↪️</span>
+                    </button>
+                @empty
+                    <p class="p-6 text-center text-xs text-slate-400">Kontak tidak ditemukan.</p>
+                @endforelse
+            </div>
+        </div>
+    </div>
+    @endif
 
 </div>

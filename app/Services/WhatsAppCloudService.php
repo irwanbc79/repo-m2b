@@ -104,7 +104,8 @@ class WhatsAppCloudService
         string $body,
         ?MoraLeadNotification $lead = null,
         ?int $sentByUserId = null,
-        ?WaDevice $explicitDevice = null
+        ?WaDevice $explicitDevice = null,
+        ?WaMessage $replyTo = null
     ): WaMessage {
         $normalized = $this->normalizePhone($toPhone);
         if ($normalized === '') {
@@ -140,6 +141,10 @@ class WhatsAppCloudService
             if ($phoneId !== '') {
                 $payload['whatsapp_phone_number_id'] = $phoneId;
             }
+            if ($replyTo && !empty($replyTo->wa_message_id)) {
+                $payload['context'] = ['message_id' => $replyTo->wa_message_id];
+                $payload['reply_to_message_id'] = $replyTo->wa_message_id;
+            }
 
             $response = Http::withToken($token)
                 ->acceptJson()
@@ -147,18 +152,22 @@ class WhatsAppCloudService
                 ->post("{$baseUrl}/api/v1/public/messages/send", $payload);
         } else {
             $version = config('whatsapp.api_version', 'v21.0');
+            $metaPayload = [
+                'messaging_product' => 'whatsapp',
+                'recipient_type'    => 'individual',
+                'to'                => $normalized,
+                'type'              => 'text',
+                'text'              => [
+                    'preview_url' => false,
+                    'body'        => $body,
+                ],
+            ];
+            if ($replyTo && !empty($replyTo->wa_message_id)) {
+                $metaPayload['context'] = ['message_id' => $replyTo->wa_message_id];
+            }
             $response = Http::withToken($token)
                 ->timeout(15)
-                ->post("https://graph.facebook.com/{$version}/{$phoneId}/messages", [
-                    'messaging_product' => 'whatsapp',
-                    'recipient_type'    => 'individual',
-                    'to'                => $normalized,
-                    'type'              => 'text',
-                    'text'              => [
-                        'preview_url' => false,
-                        'body'        => $body,
-                    ],
-                ]);
+                ->post("https://graph.facebook.com/{$version}/{$phoneId}/messages", $metaPayload);
         }
 
         $rawResponse = $response->json();
@@ -191,6 +200,16 @@ class WhatsAppCloudService
             ]);
         }
 
+        $storedPayload = is_array($rawResponse) ? $rawResponse : [];
+        if ($replyTo) {
+            $storedPayload['_reply_to'] = [
+                'id'      => $replyTo->id,
+                'wamid'   => $replyTo->wa_message_id,
+                'sender'  => $replyTo->sender_name ?: ($replyTo->isInbound() ? ($lead?->name ?: 'Customer') : 'Tim M2B'),
+                'snippet' => \Illuminate\Support\Str::limit(trim((string) ($replyTo->body ?: ('[' . ucfirst((string) $replyTo->message_type) . ']'))), 110),
+            ];
+        }
+
         $msg = WaMessage::create([
             'mora_lead_id'  => $lead?->id,
             'wa_device_id'  => $device?->id,
@@ -205,7 +224,7 @@ class WhatsAppCloudService
             'error_message' => $errorMessage,
             'sent_by'       => $sentByUserId,
             'wa_timestamp'  => now(),
-            'raw_payload'   => $rawResponse,
+            'raw_payload'   => $storedPayload,
         ]);
 
         if ($lead && $status !== 'failed') {
@@ -227,6 +246,56 @@ class WhatsAppCloudService
             }
             $lead->update($updates);
         }
+
+        return $msg;
+    }
+
+    /**
+     * Teruskan (forward) pesan teks atau media ke kontak/lead WhatsApp lain.
+     */
+    public function forwardMessage(
+        WaMessage $source,
+        MoraLeadNotification $targetLead,
+        ?int $sentByUserId = null
+    ): WaMessage {
+        if (!$targetLead->hasValidPhone()) {
+            throw new \InvalidArgumentException('Kontak tujuan tidak memiliki nomor WhatsApp yang valid.');
+        }
+
+        if ($source->media_url && in_array($source->message_type, ['image', 'document', 'audio', 'video'], true)) {
+            $mediaUrl = str_starts_with($source->media_url, 'http')
+                ? $source->media_url
+                : url($source->media_url);
+            $caption = trim((string) ($source->body ?? ''));
+            if (in_array($caption, ['[Gambar]', '[Video]', '[Dokumen: file]'], true)) {
+                $caption = '';
+            }
+            $filename = basename((string) parse_url($mediaUrl, PHP_URL_PATH)) ?: 'dokumen';
+
+            $msg = $this->sendMedia(
+                $targetLead->phone,
+                $source->message_type,
+                $mediaUrl,
+                $caption,
+                $filename,
+                $source->media_mime,
+                $targetLead,
+                $sentByUserId
+            );
+        } else {
+            $text = trim((string) ($source->body ?? ''));
+            if ($text === '') {
+                throw new \InvalidArgumentException('Pesan sumber kosong dan tidak dapat diteruskan.');
+            }
+            $msg = $this->sendText($targetLead->phone, $text, $targetLead, $sentByUserId);
+        }
+
+        $raw = is_array($msg->raw_payload) ? $msg->raw_payload : [];
+        $raw['_forwarded_from'] = [
+            'message_id' => $source->id,
+            'lead_name'  => $source->lead?->name ?? $source->sender_name,
+        ];
+        $msg->update(['raw_payload' => $raw]);
 
         return $msg;
     }
