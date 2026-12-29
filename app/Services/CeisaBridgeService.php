@@ -532,6 +532,66 @@ class CeisaBridgeService
     ];
 
     /**
+     * Cek BC 1.1 Inward Manifest secara mandiri (tanpa wajib terikat ke 1 shipment).
+     *
+     * @return array{ok: bool, found: bool, message: string, data?: array}
+     */
+    public function queryBc11Standalone(
+        string $blNo,
+        string $blDate,
+        string $officeCode = '020100',
+        ?string $consigneeName = null
+    ): array {
+        if (!$this->isConfigured()) {
+            return ['ok' => false, 'found' => false, 'message' => 'CEISA Bridge belum dikonfigurasi di server.'];
+        }
+
+        $cleanBl = trim($blNo);
+        $cleanDate = trim($blDate);
+        $cleanOffice = preg_replace('/[^0-9]/', '', $officeCode) ?: '020100';
+
+        if ($cleanBl === '' || $cleanDate === '') {
+            return ['ok' => false, 'found' => false, 'message' => 'Nomor B/L (atau AWB) dan Tanggal B/L wajib diisi.'];
+        }
+
+        $baseUrl = rtrim((string) config('services.ceisa_bridge.base_url'), '/');
+        $secret  = trim((string) config('services.ceisa_bridge.secret'));
+        $namaClean = trim((string) preg_replace('/^(PT\.?|CV\.?|UD\.?)\s+/i', '', trim((string) $consigneeName)));
+
+        try {
+            $resp = Http::timeout(25)
+                ->withHeaders([
+                    'X-M2B-Bridge-Secret' => $secret,
+                    'Accept'              => 'application/json',
+                ])
+                ->get("{$baseUrl}/api/bridge/bc11", array_filter([
+                    'noHostBl'   => $cleanBl,
+                    'tglHostBl'  => $cleanDate,
+                    'kodeKantor' => $cleanOffice,
+                    'nama'       => $namaClean !== '' ? $namaClean : null,
+                ]));
+
+            $json = $resp->json();
+            if (!$resp->successful() || !is_array($json)) {
+                return ['ok' => false, 'found' => false, 'message' => data_get($json, 'message') ?: ('CEISA Bridge HTTP ' . $resp->status())];
+            }
+
+            $data  = is_array($json['data'] ?? null) ? $json['data'] : [];
+            $found = !empty($json['found']) && !empty($data['noBc11']);
+
+            return [
+                'ok'      => true,
+                'found'   => $found,
+                'message' => (string) ($json['message'] ?? ($found ? 'BC 1.1 Terbit!' : 'BC 1.1 belum ditemukan.')),
+                'data'    => $data,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('CeisaBridgeService::queryBc11Standalone failed: ' . $e->getMessage());
+            return ['ok' => false, 'found' => false, 'message' => 'Gagal menghubungi CEISA Bridge: ' . $e->getMessage()];
+        }
+    }
+
+    /**
      * Cek BC 1.1 Inward Manifest live ke DJBC (/v2/openapi/manifes-bc11) melalui ceisa.m2b.co.id
      * dan simpan hasilnya ke kolom bc11_* pada Shipment + kirim notifikasi iPhone/Lonceng bila baru terbit.
      *

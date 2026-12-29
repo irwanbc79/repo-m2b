@@ -349,6 +349,7 @@ Route::middleware(['auth', 'admin'])->prefix('admin')->name('admin.')->group(fun
         Route::get('/products', \App\Livewire\Admin\ProductManager::class)->name('products');
         Route::get('/lartas-references', \App\Livewire\Admin\LartasReferences::class)->name('lartas-references');
         Route::get('/quotations', QuotationManager::class)->name('quotations.index');
+        Route::get('/manifests', \App\Livewire\Admin\ManifestManager::class)->name('manifests');
         Route::get('/freight-rates', \App\Livewire\Admin\FreightRateManager::class)->name('freight-rates');
         Route::get('/vendors', VendorManagement::class)->name('vendors.index');
         Route::get('/job-costing', JobCostingManager::class)->name('job-costing.index');
