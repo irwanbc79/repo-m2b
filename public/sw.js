@@ -1,4 +1,4 @@
-const CACHE_NAME = 'm2b-portal-v1';
+const CACHE_NAME = 'm2b-portal-v2';
 
 self.addEventListener('install', (event) => {
     self.skipWaiting();
@@ -54,20 +54,28 @@ self.addEventListener('push', (event) => {
 
 self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const targetUrl = (event.notification.data && event.notification.data.url) || '/admin/mora-leads';
+    const rawTarget = (event.notification.data && event.notification.data.url) || '/admin/mora-leads';
+    const fullUrl = new URL(rawTarget, self.location.origin).href;
 
     event.waitUntil(
-        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+        self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
             for (const client of clientList) {
-                if (client.url && client.url.includes(self.location.origin) && 'focus' in client) {
-                    if ('navigate' in client) {
-                        client.navigate(targetUrl);
-                    }
-                    return client.focus();
+                if (client.url && client.url.startsWith(self.location.origin) && 'focus' in client) {
+                    try {
+                        await client.focus();
+                    } catch (e) {}
+                    try {
+                        if ('navigate' in client) {
+                            await client.navigate(fullUrl);
+                            return;
+                        }
+                    } catch (e) {}
+                    client.postMessage({ type: 'm2b-open-url', url: fullUrl });
+                    return;
                 }
             }
             if (self.clients.openWindow) {
-                return self.clients.openWindow(targetUrl);
+                return self.clients.openWindow(fullUrl);
             }
         })
     );

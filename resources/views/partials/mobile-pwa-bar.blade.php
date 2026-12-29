@@ -182,6 +182,11 @@
         window.addEventListener('load', () => {
             navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
         });
+        navigator.serviceWorker.addEventListener('message', (event) => {
+            if (event.data && event.data.type === 'm2b-open-url' && event.data.url) {
+                window.location.href = event.data.url;
+            }
+        });
     }
 })();
 </script>

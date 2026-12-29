@@ -13,6 +13,14 @@ class CustomerMessages extends Component
     public string $reply = '';
     public bool $onlyUnread = false;
 
+    public function mount(): void
+    {
+        $requestedShipmentId = (int) request()->query('shipment', 0);
+        if ($requestedShipmentId > 0 && Shipment::whereKey($requestedShipmentId)->exists()) {
+            $this->selectThread($requestedShipmentId);
+        }
+    }
+
     public function selectThread(int $shipmentId): void
     {
         $this->selectedShipmentId = $shipmentId;
