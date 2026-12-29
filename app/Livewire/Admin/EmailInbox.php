@@ -1111,11 +1111,15 @@ class EmailInbox extends Component
         $this->newAttachments = array_values($this->newAttachments);
     }
 
-    public function sendReply()
+    public function sendReply(?string $editorHtml = null)
     {
         $this->sendError = null;
         $this->replyTo = trim((string) $this->replyTo);
         $this->replySubject = trim((string) $this->replySubject);
+
+        if ($editorHtml !== null && trim($editorHtml) !== '') {
+            $this->replyBody = $editorHtml;
+        }
 
         $plainTextLength = mb_strlen(trim(html_entity_decode(strip_tags((string) $this->replyBody), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
         if ($plainTextLength < 3) {

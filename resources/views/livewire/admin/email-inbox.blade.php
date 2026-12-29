@@ -745,7 +745,7 @@
                         <button wire:click="closeReplyModal" class="{{ $isCompose ? 'text-white/70 hover:text-white hover:bg-white/10' : 'text-gray-400 hover:text-red-500' }} p-1.5 rounded-xl transition-colors text-2xl leading-none">&times;</button>
                     </div>
 
-                    <form wire:submit.prevent="sendReply">
+                    <form @submit.prevent="$wire.sendReply(document.getElementById('m2b-rich-email-editor')?.innerHTML ?? '')">
                         <div class="p-6 md:p-8 space-y-5">
 
                             {{-- Recipient card --}}
@@ -1010,7 +1010,8 @@
                                 </div>
 
                                 {{-- Editable Rich Content Area --}}
-                                <div x-ref="editor"
+                                <div id="m2b-rich-email-editor"
+                                     x-ref="editor"
                                      contenteditable="true"
                                      @input="sync()"
                                      @blur="sync()"
@@ -1053,189 +1054,6 @@
                                 .m2b-rich-email-editor a { color: #2563eb; text-decoration: underline; }
                                 .m2b-rich-email-editor blockquote { border-left: 3px solid #cbd5e1; padding-left: 12px; color: #475569; margin: 8px 0; }
                             </style>
-
-                            @once
-                            <script>
-                                window.m2bRichEmailEditor = function($wire) {
-                                    return {
-                                        init() {
-                                            const initial = $wire.get('replyBody') || '';
-                                            if (initial) {
-                                                this.setHtml(initial);
-                                            }
-                                        },
-                                        setHtml(html) {
-                                            if (!this.$refs.editor) return;
-                                            this.$refs.editor.innerHTML = html || '';
-                                            this.sync();
-                                        },
-                                        sync() {
-                                            if (!this.$refs.editor) return;
-                                            const html = this.$refs.editor.innerHTML;
-                                            $wire.set('replyBody', html, false);
-                                        },
-                                        cmd(command, value = null) {
-                                            this.$refs.editor?.focus();
-                                            document.execCommand(command, false, value);
-                                            this.sync();
-                                        },
-                                        setHeading(tag) {
-                                            if (!tag) return;
-                                            this.$refs.editor?.focus();
-                                            document.execCommand('formatBlock', false, tag);
-                                            this.sync();
-                                        },
-                                        insertLink() {
-                                            const url = prompt('Masukkan alamat URL (contoh: https://m2b.co.id):', 'https://');
-                                            if (url && /^https?:\/\//i.test(url.trim())) {
-                                                this.cmd('createLink', url.trim());
-                                            }
-                                        },
-                                        insertTable() {
-                                            const rows = Math.min(12, Math.max(2, parseInt(prompt('Jumlah baris tabel (termasuk header):', '3') || '3', 10) || 3));
-                                            const cols = Math.min(8, Math.max(2, parseInt(prompt('Jumlah kolom tabel:', '3') || '3', 10) || 3));
-                                            let html = '<table style="border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;"><thead><tr>';
-                                            for (let c = 1; c <= cols; c++) {
-                                                html += `<th style="border:1px solid #cbd5e1;padding:6px 10px;background:#f1f5f9;font-weight:700;text-align:left;">Kolom ${c}</th>`;
-                                            }
-                                            html += '</tr></thead><tbody>';
-                                            for (let r = 1; r < rows; r++) {
-                                                html += '<tr>';
-                                                for (let c = 1; c <= cols; c++) {
-                                                    html += '<td style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left;">&nbsp;</td>';
-                                                }
-                                                html += '</tr>';
-                                            }
-                                            html += '</tbody></table><p><br></p>';
-                                            this.cmd('insertHTML', html);
-                                        },
-                                        handlePaste(e) {
-                                            const cd = e.clipboardData || window.clipboardData;
-                                            if (!cd) return;
-                                            const htmlData = cd.getData('text/html');
-                                            const textData = cd.getData('text/plain');
-
-                                            if (htmlData && htmlData.trim() !== '') {
-                                                e.preventDefault();
-                                                const cleaned = this.cleanPastedHtml(htmlData);
-                                                document.execCommand('insertHTML', false, cleaned);
-                                                this.sync();
-                                                return;
-                                            }
-
-                                            // Jika paste plain text Markdown dari AI (ada tabel |---| atau **bold**)
-                                            if (textData && (/\|.+\|\n\|[\s:\-\|]+\|/.test(textData) || /\*\*[^*]+\*\*/.test(textData))) {
-                                                e.preventDefault();
-                                                const converted = this.markdownToEmailHtml(textData);
-                                                document.execCommand('insertHTML', false, converted);
-                                                this.sync();
-                                            }
-                                        },
-                                        cleanPastedHtml(rawHtml) {
-                                            // Bersihkan komentar & tag sampah MS Word / Google Docs / ChatGPT
-                                            let s = rawHtml
-                                                .replace(/<!--[\s\S]*?-->/g, '')
-                                                .replace(/<(script|style|meta|link|title|head|iframe|object|embed|xml)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
-                                                .replace(/<\/?(o:p|w:[^>]*|m:[^>]*|v:[^>]*)>/gi, '');
-
-                                            const doc = new DOMParser().parseFromString(s, 'text/html');
-                                            const allowedTags = new Set(['P','BR','B','STRONG','I','EM','U','S','STRIKE','DEL','UL','OL','LI','H1','H2','H3','H4','TABLE','THEAD','TBODY','TFOOT','TR','TH','TD','A','BLOCKQUOTE','HR','SPAN','DIV','PRE','CODE']);
-
-                                            const sanitizeNode = (node) => {
-                                                if (node.nodeType === Node.TEXT_NODE) return;
-                                                if (node.nodeType !== Node.ELEMENT_NODE) { node.remove(); return; }
-
-                                                const tag = node.tagName.toUpperCase();
-                                                if (!allowedTags.has(tag)) {
-                                                    const parent = node.parentNode;
-                                                    while (node.firstChild) parent.insertBefore(node.firstChild, node);
-                                                    node.remove();
-                                                    return;
-                                                }
-
-                                                // Hapus event handler & atribut sampah Word
-                                                const keepStyle = [];
-                                                const st = node.style;
-                                                if (st) {
-                                                    if (st.fontWeight && (st.fontWeight === 'bold' || parseInt(st.fontWeight, 10) >= 600)) keepStyle.push('font-weight:700');
-                                                    if (st.fontStyle === 'italic') keepStyle.push('font-style:italic');
-                                                    if (st.textDecoration && st.textDecoration.includes('underline')) keepStyle.push('text-decoration:underline');
-                                                    if (st.textAlign && ['left','center','right','justify'].includes(st.textAlign)) keepStyle.push('text-align:' + st.textAlign);
-                                                    if (st.color && st.color !== 'rgb(0, 0, 0)' && st.color !== '#000000') keepStyle.push('color:' + st.color);
-                                                    if (st.backgroundColor && !['transparent','rgba(0, 0, 0, 0)','rgb(255, 255, 255)','#ffffff'].includes(st.backgroundColor)) keepStyle.push('background-color:' + st.backgroundColor);
-                                                }
-
-                                                const href = tag === 'A' ? node.getAttribute('href') : null;
-                                                const colspan = (tag === 'TD' || tag === 'TH') ? node.getAttribute('colspan') : null;
-                                                const rowspan = (tag === 'TD' || tag === 'TH') ? node.getAttribute('rowspan') : null;
-
-                                                while (node.attributes.length > 0) node.removeAttribute(node.attributes[0].name);
-
-                                                if (href && /^(https?:|mailto:|tel:)/i.test(href.trim())) {
-                                                    node.setAttribute('href', href.trim());
-                                                    node.setAttribute('target', '_blank');
-                                                }
-                                                if (colspan) node.setAttribute('colspan', colspan);
-                                                if (rowspan) node.setAttribute('rowspan', rowspan);
-
-                                                // Paksa inline style rapi pada tabel agar tampil sempurna di Gmail & Outlook
-                                                if (tag === 'TABLE') {
-                                                    node.setAttribute('style', 'border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;');
-                                                } else if (tag === 'TH') {
-                                                    node.setAttribute('style', 'border:1px solid #cbd5e1;padding:6px 10px;background-color:#f1f5f9;font-weight:700;text-align:left;vertical-align:top;');
-                                                } else if (tag === 'TD') {
-                                                    node.setAttribute('style', 'border:1px solid #cbd5e1;padding:6px 10px;text-align:left;vertical-align:top;' + (keepStyle.length ? keepStyle.join(';') + ';' : ''));
-                                                } else if (keepStyle.length) {
-                                                    node.setAttribute('style', keepStyle.join(';') + ';');
-                                                }
-
-                                                Array.from(node.childNodes).forEach(sanitizeNode);
-                                            };
-
-                                            Array.from(doc.body.childNodes).forEach(sanitizeNode);
-                                            return doc.body.innerHTML;
-                                        },
-                                        markdownToEmailHtml(md) {
-                                            const esc = (t) => t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-                                            const inline = (t) => esc(t)
-                                                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-                                                .replace(/\*(.+?)\*/g, '<em>$1</em>')
-                                                .replace(/`([^`]+)`/g, '<code style="background:#f1f5f9;padding:1px 4px;border-radius:4px;">$1</code>');
-
-                                            const lines = md.replace(/\r\n/g, '\n').split('\n');
-                                            let out = [];
-                                            let i = 0;
-                                            while (i < lines.length) {
-                                                if (lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\|?[\s:\-\|]+\|?$/.test(lines[i + 1].trim())) {
-                                                    const headers = lines[i].trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-                                                    let tbl = '<table style="border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;"><thead><tr>';
-                                                    headers.forEach(h => { tbl += `<th style="border:1px solid #cbd5e1;padding:6px 10px;background:#f1f5f9;font-weight:700;text-align:left;">${inline(h)}</th>`; });
-                                                    tbl += '</tr></thead><tbody>';
-                                                    i += 2;
-                                                    while (i < lines.length && lines[i].trim().startsWith('|')) {
-                                                        const cells = lines[i].trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
-                                                        tbl += '<tr>';
-                                                        cells.forEach(c => { tbl += `<td style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left;">${inline(c)}</td>`; });
-                                                        tbl += '</tr>';
-                                                        i++;
-                                                    }
-                                                    tbl += '</tbody></table>';
-                                                    out.push(tbl);
-                                                    continue;
-                                                }
-                                                const line = lines[i];
-                                                if (/^###\s+/.test(line)) out.push('<h4>' + inline(line.replace(/^###\s+/, '')) + '</h4>');
-                                                else if (/^##?\s+/.test(line)) out.push('<h3>' + inline(line.replace(/^##?\s+/, '')) + '</h3>');
-                                                else if (line.trim() === '') out.push('<br>');
-                                                else out.push('<p style="margin:0 0 6px 0;">' + inline(line) + '</p>');
-                                                i++;
-                                            }
-                                            return out.join('');
-                                        }
-                                    };
-                                };
-                            </script>
-                            @endonce
 
                             @if($sendError || $errors->any())
                             <div class="rounded-2xl border border-red-200 bg-red-50 p-4 text-xs text-red-800 flex items-start gap-3">
@@ -1415,4 +1233,179 @@ document.addEventListener('keydown', function (e) {
         if (modal && !modal.classList.contains('hidden')) closeEmailPreview();
     }
 });
+
+// Rich HTML Email Editor (diletakkan di level atas agar selalu aktif sebelum modal Compose/Reply dibuka)
+window.m2bRichEmailEditor = function($wire) {
+    return {
+        init() {
+            const initial = $wire.get('replyBody') || '';
+            if (initial && this.$refs.editor) {
+                this.$refs.editor.innerHTML = initial;
+            }
+        },
+        setHtml(html) {
+            if (!this.$refs.editor) return;
+            this.$refs.editor.innerHTML = html || '';
+            this.sync();
+        },
+        sync() {
+            if (!this.$refs.editor) return;
+            $wire.set('replyBody', this.$refs.editor.innerHTML, false);
+        },
+        cmd(command, value = null) {
+            this.$refs.editor?.focus();
+            document.execCommand(command, false, value);
+            this.sync();
+        },
+        setHeading(tag) {
+            if (!tag) return;
+            this.$refs.editor?.focus();
+            document.execCommand('formatBlock', false, tag);
+            this.sync();
+        },
+        insertLink() {
+            const url = prompt('Masukkan alamat URL (contoh: https://m2b.co.id):', 'https://');
+            if (url && /^https?:\/\//i.test(url.trim())) {
+                this.cmd('createLink', url.trim());
+            }
+        },
+        insertTable() {
+            const rows = Math.min(12, Math.max(2, parseInt(prompt('Jumlah baris tabel (termasuk header):', '3') || '3', 10) || 3));
+            const cols = Math.min(8, Math.max(2, parseInt(prompt('Jumlah kolom tabel:', '3') || '3', 10) || 3));
+            let html = '<table style="border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;"><thead><tr>';
+            for (let c = 1; c <= cols; c++) {
+                html += `<th style="border:1px solid #cbd5e1;padding:6px 10px;background:#f1f5f9;font-weight:700;text-align:left;">Kolom ${c}</th>`;
+            }
+            html += '</tr></thead><tbody>';
+            for (let r = 1; r < rows; r++) {
+                html += '<tr>';
+                for (let c = 1; c <= cols; c++) {
+                    html += '<td style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left;">&nbsp;</td>';
+                }
+                html += '</tr>';
+            }
+            html += '</tbody></table><p><br></p>';
+            this.cmd('insertHTML', html);
+        },
+        handlePaste(e) {
+            const cd = e.clipboardData || window.clipboardData;
+            if (!cd) return;
+            const htmlData = cd.getData('text/html');
+            const textData = cd.getData('text/plain');
+
+            if (htmlData && htmlData.trim() !== '') {
+                e.preventDefault();
+                const cleaned = this.cleanPastedHtml(htmlData);
+                document.execCommand('insertHTML', false, cleaned);
+                this.sync();
+                return;
+            }
+
+            if (textData && (/\|.+\|\n\|[\s:\-\|]+\|/.test(textData) || /\*\*[^*]+\*\*/.test(textData))) {
+                e.preventDefault();
+                const converted = this.markdownToEmailHtml(textData);
+                document.execCommand('insertHTML', false, converted);
+                this.sync();
+            }
+        },
+        cleanPastedHtml(rawHtml) {
+            let s = rawHtml
+                .replace(/<!--[\s\S]*?-->/g, '')
+                .replace(/<(script|style|meta|link|title|head|iframe|object|embed|xml)\b[^>]*>[\s\S]*?<\/\1>/gi, '')
+                .replace(/<\/?(o:p|w:[^>]*|m:[^>]*|v:[^>]*)>/gi, '');
+
+            const doc = new DOMParser().parseFromString(s, 'text/html');
+            const allowedTags = new Set(['P','BR','B','STRONG','I','EM','U','S','STRIKE','DEL','UL','OL','LI','H1','H2','H3','H4','TABLE','THEAD','TBODY','TFOOT','TR','TH','TD','A','BLOCKQUOTE','HR','SPAN','DIV','PRE','CODE']);
+
+            const sanitizeNode = (node) => {
+                if (node.nodeType === Node.TEXT_NODE) return;
+                if (node.nodeType !== Node.ELEMENT_NODE) { node.remove(); return; }
+
+                const tag = node.tagName.toUpperCase();
+                if (!allowedTags.has(tag)) {
+                    const parent = node.parentNode;
+                    while (node.firstChild) parent.insertBefore(node.firstChild, node);
+                    node.remove();
+                    return;
+                }
+
+                const keepStyle = [];
+                const st = node.style;
+                if (st) {
+                    if (st.fontWeight && (st.fontWeight === 'bold' || parseInt(st.fontWeight, 10) >= 600)) keepStyle.push('font-weight:700');
+                    if (st.fontStyle === 'italic') keepStyle.push('font-style:italic');
+                    if (st.textDecoration && st.textDecoration.includes('underline')) keepStyle.push('text-decoration:underline');
+                    if (st.textAlign && ['left','center','right','justify'].includes(st.textAlign)) keepStyle.push('text-align:' + st.textAlign);
+                    if (st.color && st.color !== 'rgb(0, 0, 0)' && st.color !== '#000000') keepStyle.push('color:' + st.color);
+                    if (st.backgroundColor && !['transparent','rgba(0, 0, 0, 0)','rgb(255, 255, 255)','#ffffff'].includes(st.backgroundColor)) keepStyle.push('background-color:' + st.backgroundColor);
+                }
+
+                const href = tag === 'A' ? node.getAttribute('href') : null;
+                const colspan = (tag === 'TD' || tag === 'TH') ? node.getAttribute('colspan') : null;
+                const rowspan = (tag === 'TD' || tag === 'TH') ? node.getAttribute('rowspan') : null;
+
+                while (node.attributes.length > 0) node.removeAttribute(node.attributes[0].name);
+
+                if (href && /^(https?:|mailto:|tel:)/i.test(href.trim())) {
+                    node.setAttribute('href', href.trim());
+                    node.setAttribute('target', '_blank');
+                }
+                if (colspan) node.setAttribute('colspan', colspan);
+                if (rowspan) node.setAttribute('rowspan', rowspan);
+
+                if (tag === 'TABLE') {
+                    node.setAttribute('style', 'border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;');
+                } else if (tag === 'TH') {
+                    node.setAttribute('style', 'border:1px solid #cbd5e1;padding:6px 10px;background-color:#f1f5f9;font-weight:700;text-align:left;vertical-align:top;');
+                } else if (tag === 'TD') {
+                    node.setAttribute('style', 'border:1px solid #cbd5e1;padding:6px 10px;text-align:left;vertical-align:top;' + (keepStyle.length ? keepStyle.join(';') + ';' : ''));
+                } else if (keepStyle.length) {
+                    node.setAttribute('style', keepStyle.join(';') + ';');
+                }
+
+                Array.from(node.childNodes).forEach(sanitizeNode);
+            };
+
+            Array.from(doc.body.childNodes).forEach(sanitizeNode);
+            return doc.body.innerHTML;
+        },
+        markdownToEmailHtml(md) {
+            const esc = (t) => t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            const inline = (t) => esc(t)
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/\*(.+?)\*/g, '<em>$1</em>')
+                .replace(/`([^`]+)`/g, '<code style="background:#f1f5f9;padding:1px 4px;border-radius:4px;">$1</code>');
+
+            const lines = md.replace(/\r\n/g, '\n').split('\n');
+            let out = [];
+            let i = 0;
+            while (i < lines.length) {
+                if (lines[i].trim().startsWith('|') && i + 1 < lines.length && /^\|?[\s:\-\|]+\|?$/.test(lines[i + 1].trim())) {
+                    const headers = lines[i].trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+                    let tbl = '<table style="border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;"><thead><tr>';
+                    headers.forEach(h => { tbl += `<th style="border:1px solid #cbd5e1;padding:6px 10px;background:#f1f5f9;font-weight:700;text-align:left;">${inline(h)}</th>`; });
+                    tbl += '</tr></thead><tbody>';
+                    i += 2;
+                    while (i < lines.length && lines[i].trim().startsWith('|')) {
+                        const cells = lines[i].trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+                        tbl += '<tr>';
+                        cells.forEach(c => { tbl += `<td style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left;">${inline(c)}</td>`; });
+                        tbl += '</tr>';
+                        i++;
+                    }
+                    tbl += '</tbody></table>';
+                    out.push(tbl);
+                    continue;
+                }
+                const line = lines[i];
+                if (/^###\s+/.test(line)) out.push('<h4>' + inline(line.replace(/^###\s+/, '')) + '</h4>');
+                else if (/^##?\s+/.test(line)) out.push('<h3>' + inline(line.replace(/^##?\s+/, '')) + '</h3>');
+                else if (line.trim() === '') out.push('<br>');
+                else out.push('<p style="margin:0 0 6px 0;">' + inline(line) + '</p>');
+                i++;
+            }
+            return out.join('');
+        }
+    };
+};
 </script>
