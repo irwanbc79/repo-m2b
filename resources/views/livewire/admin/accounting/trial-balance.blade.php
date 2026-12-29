@@ -55,20 +55,20 @@
                         
                         <!-- SALDO AWAL -->
                         <td class="px-6 py-3 text-right text-gray-500">
-                            {{ number_format($row['opening'], 0, ',', '.') }}
+                            {{ \App\Support\MoneyFormat::format($row['opening']) }}
                         </td>
 
                         <!-- MUTASI -->
                         <td class="px-6 py-3 text-right font-mono bg-blue-50">
-                            {{ $row['debit'] > 0 ? number_format($row['debit'], 0, ',', '.') : '-' }}
+                            {{ $row['debit'] > 0 ? \App\Support\MoneyFormat::format($row['debit']) : '-' }}
                         </td>
                         <td class="px-6 py-3 text-right font-mono bg-blue-50">
-                            {{ $row['credit'] > 0 ? number_format($row['credit'], 0, ',', '.') : '-' }}
+                            {{ $row['credit'] > 0 ? \App\Support\MoneyFormat::format($row['credit']) : '-' }}
                         </td>
 
                         <!-- SALDO AKHIR -->
                         <td class="px-6 py-3 text-right font-bold text-gray-900">
-                            {{ number_format($row['ending'], 0, ',', '.') }}
+                            {{ \App\Support\MoneyFormat::format($row['ending']) }}
                         </td>
                     </tr>
                     @endforeach
@@ -76,8 +76,8 @@
                 <tfoot class="bg-gray-100 font-black text-gray-800 border-t-2 border-gray-300">
                     <tr>
                         <td colspan="3" class="px-6 py-4 text-right uppercase tracking-wider">Total Mutasi</td>
-                        <td class="px-6 py-4 text-right text-blue-900">{{ number_format($totalDebit, 0, ',', '.') }}</td>
-                        <td class="px-6 py-4 text-right text-blue-900">{{ number_format($totalCredit, 0, ',', '.') }}</td>
+                        <td class="px-6 py-4 text-right text-blue-900">{{ \App\Support\MoneyFormat::format($totalDebit) }}</td>
+                        <td class="px-6 py-4 text-right text-blue-900">{{ \App\Support\MoneyFormat::format($totalCredit) }}</td>
                         <td class="px-6 py-4"></td>
                     </tr>
                 </tfoot>

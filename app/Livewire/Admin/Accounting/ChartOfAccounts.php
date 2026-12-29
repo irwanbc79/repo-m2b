@@ -7,6 +7,7 @@ use Livewire\WithPagination;
 use App\Models\Account;
 use App\Models\JournalItem;
 use App\Models\Journal;
+use App\Support\MoneyFormat;
 use Illuminate\Support\Facades\DB;
 
 class ChartOfAccounts extends Component
@@ -330,8 +331,8 @@ class ChartOfAccounts extends Component
         foreach ($journal->items as $item) {
             $this->editItems[] = [
                 'account_id' => (string) $item->account_id,
-                'debit' => (float) $item->debit,
-                'credit' => (float) $item->credit,
+                'debit' => MoneyFormat::formatInput($item->debit),
+                'credit' => MoneyFormat::formatInput($item->credit),
                 'note' => $item->note ?? '',
             ];
         }
@@ -376,13 +377,16 @@ class ChartOfAccounts extends Component
 
     public function calculateEditJournalTotal()
     {
-        $this->editTotalDebit = 0;
-        $this->editTotalCredit = 0;
+        $this->editTotalDebit = 0.0;
+        $this->editTotalCredit = 0.0;
 
         foreach ($this->editItems as $item) {
-            $this->editTotalDebit += (float) ($item['debit'] ?? 0);
-            $this->editTotalCredit += (float) ($item['credit'] ?? 0);
+            $this->editTotalDebit += MoneyFormat::parse($item['debit'] ?? 0);
+            $this->editTotalCredit += MoneyFormat::parse($item['credit'] ?? 0);
         }
+
+        $this->editTotalDebit = round($this->editTotalDebit, 2);
+        $this->editTotalCredit = round($this->editTotalCredit, 2);
     }
 
     public function saveEditedJournal()
@@ -402,9 +406,9 @@ class ChartOfAccounts extends Component
 
         $this->calculateEditJournalTotal();
 
-        if (abs($this->editTotalDebit - $this->editTotalCredit) > 1) {
+        if (abs($this->editTotalDebit - $this->editTotalCredit) > 0.009) {
             $diff = abs($this->editTotalDebit - $this->editTotalCredit);
-            $this->addError('editBalance', 'Jurnal tidak balance! Selisih: Rp ' . number_format($diff, 0, ',', '.'));
+            $this->addError('editBalance', 'Jurnal tidak balance! Selisih: Rp ' . MoneyFormat::format($diff));
             return;
         }
 
@@ -436,8 +440,8 @@ class ChartOfAccounts extends Component
                 JournalItem::create([
                     'journal_id' => $journal->id,
                     'account_id' => $accountId,
-                    'debit' => (float) ($item['debit'] ?? 0),
-                    'credit' => (float) ($item['credit'] ?? 0),
+                    'debit' => MoneyFormat::parse($item['debit'] ?? 0),
+                    'credit' => MoneyFormat::parse($item['credit'] ?? 0),
                     'note' => !empty($item['note']) ? $item['note'] : null,
                     'description' => $this->editDescription,
                 ]);
@@ -457,7 +461,7 @@ class ChartOfAccounts extends Component
             'Accounting',
             'UPDATE_JOURNAL_FROM_COA',
             $journal->journal_number,
-            "Edit jurnal {$journal->journal_number} dari menu COA: {$this->editDescription} (Total: Rp " . number_format($this->editTotalDebit, 0, ',', '.') . ")"
+            "Edit jurnal {$journal->journal_number} dari menu COA: {$this->editDescription} (Total: Rp " . MoneyFormat::format($this->editTotalDebit) . ")"
         );
 
         session()->flash('message', "Jurnal {$journal->journal_number} berhasil diperbarui dan saldo akun telah disinkronkan.");
@@ -511,7 +515,7 @@ class ChartOfAccounts extends Component
             $this->code = $acc->code;
             $this->name = $acc->name;
             $this->type = $acc->type;
-            $this->opening_balance = $acc->opening_balance;
+            $this->opening_balance = MoneyFormat::formatInput($acc->opening_balance);
             
             $this->isEditing = true;
             $this->isModalOpen = true;
@@ -522,10 +526,11 @@ class ChartOfAccounts extends Component
     {
         abort_unless($this->canManage(), 403, 'Anda tidak memiliki hak untuk menyimpan bagan akun.');
 
+        $parsedOpening = MoneyFormat::parse($this->opening_balance);
+
         $rules = [
             'name' => 'required|string|max:255',
             'type' => 'required',
-            'opening_balance' => 'numeric',
         ];
 
         // Validasi unik untuk Kode Akun
@@ -544,7 +549,7 @@ class ChartOfAccounts extends Component
                 'code' => $this->code,
                 'name' => $this->name,
                 'type' => $this->type,
-                'opening_balance' => $this->opening_balance,
+                'opening_balance' => $parsedOpening,
             ]);
 
             // Selalu rekalkulasi saldo berjalan berbasis opening_balance + akumulasi jurnal
@@ -558,8 +563,8 @@ class ChartOfAccounts extends Component
                 'code' => $this->code,
                 'name' => $this->name,
                 'type' => $this->type,
-                'opening_balance' => $this->opening_balance,
-                'current_balance' => $this->opening_balance,
+                'opening_balance' => $parsedOpening,
+                'current_balance' => $parsedOpening,
             ]);
 
             $acc->recalculateBalance();

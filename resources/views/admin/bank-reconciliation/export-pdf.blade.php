@@ -110,7 +110,7 @@
       <td></td>
       <td></td>
       <td></td>
-      <td class="text-right">{{ number_format($meta['opening_balance'], 0, ',', '.') }}</td>
+      <td class="text-right">{{ \App\Support\MoneyFormat::format($meta['opening_balance']) }}</td>
       <td></td>
     </tr>
     @endif
@@ -133,19 +133,19 @@
         </td>
         <td class="text-right debit-val">
           @if($trx->debit_amount > 0)
-            {{ number_format($trx->debit_amount, 0, ',', '.') }}
+            {{ \App\Support\MoneyFormat::format($trx->debit_amount) }}
           @else
             <span style="color:#ccc;">—</span>
           @endif
         </td>
         <td class="text-right kredit-val">
           @if($trx->credit_amount > 0)
-            {{ number_format($trx->credit_amount, 0, ',', '.') }}
+            {{ \App\Support\MoneyFormat::format($trx->credit_amount) }}
           @else
             <span style="color:#ccc;">—</span>
           @endif
         </td>
-        <td class="text-right">{{ number_format($trx->balance, 0, ',', '.') }}</td>
+        <td class="text-right">{{ \App\Support\MoneyFormat::format($trx->balance) }}</td>
         <td class="text-center">
           @if($trx->is_reconciled)
             <span class="badge-reconciled">✔</span>
@@ -167,8 +167,8 @@
       <td></td>
       <td><b>TOTAL</b></td>
       <td></td>
-      <td class="text-right debit-val"><b>{{ number_format($totalDebit, 0, ',', '.') }}</b></td>
-      <td class="text-right kredit-val"><b>{{ number_format($totalKredit, 0, ',', '.') }}</b></td>
+      <td class="text-right debit-val"><b>{{ \App\Support\MoneyFormat::format($totalDebit) }}</b></td>
+      <td class="text-right kredit-val"><b>{{ \App\Support\MoneyFormat::format($totalKredit) }}</b></td>
       <td></td>
       <td></td>
     </tr>
@@ -178,7 +178,7 @@
     <tr class="saldo-akhir">
       <td></td>
       <td colspan="4"><b>SALDO AKHIR</b></td>
-      <td class="text-right"><b>{{ number_format($transactions->last()->balance, 0, ',', '.') }}</b></td>
+      <td class="text-right"><b>{{ \App\Support\MoneyFormat::format($transactions->last()->balance) }}</b></td>
       <td></td>
     </tr>
     @endif

@@ -33,14 +33,14 @@
                     @foreach($assets as $acc)
                     <div class="flex justify-between text-sm border-b border-gray-100 pb-1">
                         <span>{{ $acc->name }}</span>
-                        <span class="font-mono">{{ number_format($acc->balance, 0, ',', '.') }}</span>
+                        <span class="font-mono">{{ \App\Support\MoneyFormat::format($acc->balance) }}</span>
                     </div>
                     @endforeach
                 </div>
 
                 <div class="mt-6 pt-2 border-t-2 border-gray-300 flex justify-between items-center bg-blue-50 p-2 rounded">
                     <span class="font-bold text-blue-900 uppercase">Total Aset</span>
-                    <span class="font-black text-lg text-blue-900">{{ number_format($totalAssets, 0, ',', '.') }}</span>
+                    <span class="font-black text-lg text-blue-900">{{ \App\Support\MoneyFormat::format($totalAssets) }}</span>
                 </div>
             </div>
 
@@ -52,12 +52,12 @@
                     @foreach($liabilities as $acc)
                     <div class="flex justify-between text-sm border-b border-gray-100 pb-1">
                         <span>{{ $acc->name }}</span>
-                        <span class="font-mono">{{ number_format($acc->balance, 0, ',', '.') }}</span>
+                        <span class="font-mono">{{ \App\Support\MoneyFormat::format($acc->balance) }}</span>
                     </div>
                     @endforeach
                     <div class="flex justify-between font-bold text-gray-700 pt-2">
                         <span>Total Kewajiban</span>
-                        <span>{{ number_format($totalLiabilities, 0, ',', '.') }}</span>
+                        <span>{{ \App\Support\MoneyFormat::format($totalLiabilities) }}</span>
                     </div>
                 </div>
 
@@ -67,25 +67,25 @@
                     @foreach($equity as $acc)
                     <div class="flex justify-between text-sm border-b border-gray-100 pb-1">
                         <span>{{ $acc->name }}</span>
-                        <span class="font-mono">{{ number_format($acc->balance, 0, ',', '.') }}</span>
+                        <span class="font-mono">{{ \App\Support\MoneyFormat::format($acc->balance) }}</span>
                     </div>
                     @endforeach
                     
                     <!-- LABA TAHUN BERJALAN (OTOMATIS) -->
                     <div class="flex justify-between text-sm border-b border-gray-100 pb-1 bg-green-50 font-bold text-green-800 px-1">
                         <span>Laba Tahun Berjalan (Current Earnings)</span>
-                        <span class="font-mono">{{ number_format($currentEarnings, 0, ',', '.') }}</span>
+                        <span class="font-mono">{{ \App\Support\MoneyFormat::format($currentEarnings) }}</span>
                     </div>
 
                     <div class="flex justify-between font-bold text-gray-700 pt-2">
                         <span>Total Modal</span>
-                        <span>{{ number_format($totalEquity, 0, ',', '.') }}</span>
+                        <span>{{ \App\Support\MoneyFormat::format($totalEquity) }}</span>
                     </div>
                 </div>
 
                 <div class="mt-6 pt-2 border-t-2 border-gray-300 flex justify-between items-center bg-gray-100 p-2 rounded">
                     <span class="font-bold text-gray-900 uppercase">Total Kewajiban & Modal</span>
-                    <span class="font-black text-lg text-gray-900">{{ number_format($totalLiabilities + $totalEquity, 0, ',', '.') }}</span>
+                    <span class="font-black text-lg text-gray-900">{{ \App\Support\MoneyFormat::format($totalLiabilities + $totalEquity) }}</span>
                 </div>
             </div>
 

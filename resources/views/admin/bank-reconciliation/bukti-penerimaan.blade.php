@@ -183,7 +183,7 @@
           <br><span style="font-size:7pt; color:#555;">{{ $keterangan ?? $transaction->description }}</span>
         </td>
         <td class="col-kode"></td>
-        <td class="col-jml">{{ number_format($transaction->credit_amount, 0, ',', '.') }}</td>
+        <td class="col-jml">{{ \App\Support\MoneyFormat::format($transaction->credit_amount) }}</td>
       </tr>
       @for($i = 0; $i < 2; $i++)
       <tr style="height:18px;">
@@ -194,7 +194,7 @@
       @endfor
       <tr class="total-row">
         <td colspan="2" style="text-align:right; padding-right:8px; font-size:8.5pt;">TOTAL</td>
-        <td class="col-jml" style="font-size:9pt;">{{ number_format($transaction->credit_amount, 0, ',', '.') }}</td>
+        <td class="col-jml" style="font-size:9pt;">{{ \App\Support\MoneyFormat::format($transaction->credit_amount) }}</td>
       </tr>
     </tbody>
   </table>
@@ -299,14 +299,14 @@
           <br><span style="font-size:7pt; color:#555;">{{ $keterangan ?? $transaction->description }}</span>
         </td>
         <td class="col-kode"></td>
-        <td class="col-jml">{{ number_format($transaction->credit_amount, 0, ',', '.') }}</td>
+        <td class="col-jml">{{ \App\Support\MoneyFormat::format($transaction->credit_amount) }}</td>
       </tr>
       @for($i = 0; $i < 2; $i++)
       <tr style="height:18px;"><td class="col-nama">&nbsp;</td><td class="col-kode">&nbsp;</td><td class="col-jml">&nbsp;</td></tr>
       @endfor
       <tr class="total-row">
         <td colspan="2" style="text-align:right; padding-right:8px; font-size:8.5pt;">TOTAL</td>
-        <td class="col-jml" style="font-size:9pt;">{{ number_format($transaction->credit_amount, 0, ',', '.') }}</td>
+        <td class="col-jml" style="font-size:9pt;">{{ \App\Support\MoneyFormat::format($transaction->credit_amount) }}</td>
       </tr>
     </tbody>
   </table>
