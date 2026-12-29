@@ -709,12 +709,35 @@
                                                     <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
                                                 @endif
                                             @elseif($msg->message_type === 'document' && $msg->media_url)
-                                                @php $docProxyUrl = route('admin.mora-leads.media', $msg->id); @endphp
-                                                <button type="button" @click="openMedia('document', @js($docProxyUrl), @js($msg->body ?: 'Dokumen WhatsApp'))" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold my-1 transition cursor-pointer" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
-                                                    <span>📄</span>
-                                                    <span class="underline">Preview Dokumen</span>
-                                                </button>
-                                                @if($msg->body)
+                                                @php
+                                                    $docProxyUrl = route('admin.mora-leads.media', $msg->id);
+                                                    $docDownloadUrl = route('admin.mora-leads.media', ['waMessage' => $msg->id, 'download' => 1]);
+                                                    $docExt = strtolower((string) pathinfo((string) parse_url((string) $msg->media_url, PHP_URL_PATH), PATHINFO_EXTENSION));
+                                                    $docIcon = match (true) {
+                                                        in_array($docExt, ['xlsx', 'xls', 'ods', 'csv'], true) => '📊',
+                                                        in_array($docExt, ['docx', 'doc'], true)               => '📝',
+                                                        in_array($docExt, ['pptx', 'ppt'], true)               => '📽️',
+                                                        $docExt === 'pdf'                                      => '📕',
+                                                        default                                                => '📄',
+                                                    };
+                                                    $docLabel = match (true) {
+                                                        in_array($docExt, ['xlsx', 'xls', 'ods', 'csv'], true) => 'Preview Excel (.' . $docExt . ')',
+                                                        in_array($docExt, ['docx', 'doc'], true)               => 'Preview Word (.' . $docExt . ')',
+                                                        in_array($docExt, ['pptx', 'ppt'], true)               => 'Preview PowerPoint (.' . $docExt . ')',
+                                                        $docExt === 'pdf'                                      => 'Preview PDF',
+                                                        default                                                => 'Preview Dokumen' . ($docExt ? ' (.' . $docExt . ')' : ''),
+                                                    };
+                                                @endphp
+                                                <div class="flex flex-wrap items-center gap-1.5 my-1">
+                                                    <button type="button" @click="openMedia('document', @js($docProxyUrl), @js($docLabel))" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer" style="{{ $msg->isInbound() ? 'background: #f1f5f9; color: #0f172a;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                        <span>{{ $docIcon }}</span>
+                                                        <span class="underline">{{ $docLabel }}</span>
+                                                    </button>
+                                                    <a href="{{ $docDownloadUrl }}" title="Unduh file asli" class="inline-flex items-center px-2.5 py-2 rounded-xl text-xs font-bold transition" style="{{ $msg->isInbound() ? 'background: #e0f2fe; color: #0369a1;' : 'background: rgba(255,255,255,0.16); color: #ffffff;' }}">
+                                                        ⬇️
+                                                    </a>
+                                                </div>
+                                                @if($msg->body && $msg->body !== '[Dokumen: file]')
                                                     <p class="whitespace-pre-line leading-relaxed text-[13px] mt-1">{{ $msg->body }}</p>
                                                 @endif
                                             @elseif($msg->message_type === 'audio' && $msg->media_url)
