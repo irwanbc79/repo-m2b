@@ -115,3 +115,10 @@ Schedule::command('freight:scan-rates --limit=15 --days=30 --refresh-bi')
     ->runInBackground()
     ->timezone('Asia/Jakarta');
 
+// 13. Auto-polling BC 1.1 Manifest DJBC tiap 30 menit untuk shipment impor yang menunggu BC 1.1.
+Schedule::command('ceisa:sync-bc11 --limit=20')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->timezone('Asia/Jakarta');
+

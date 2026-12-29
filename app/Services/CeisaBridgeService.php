@@ -519,4 +519,176 @@ class CeisaBridgeService
             return ['ok' => false, 'message' => 'Gagal mengunduh PDF CEISA: ' . $e->getMessage()];
         }
     }
+
+    public const CUSTOMS_OFFICES = [
+        '020100' => '020100 — KPPBC TMP Belawan',
+        '020800' => '020800 — KPPBC TMP B Kualanamu',
+        '020200' => '020200 — KPPBC TMP B Medan',
+        '040300' => '040300 — KPU BC Tipe A Tanjung Priok',
+        '050100' => '050100 — KPU BC Tipe C Soekarno-Hatta',
+        '070100' => '070100 — KPPBC TMP Tanjung Perak',
+        '060100' => '060100 — KPPBC TMP Tanjung Emas',
+        '010900' => '010900 — KPU BC Tipe B Batam',
+    ];
+
+    /**
+     * Cek BC 1.1 Inward Manifest live ke DJBC (/v2/openapi/manifes-bc11) melalui ceisa.m2b.co.id
+     * dan simpan hasilnya ke kolom bc11_* pada Shipment + kirim notifikasi iPhone/Lonceng bila baru terbit.
+     *
+     * @return array{ok: bool, found: bool, newly_issued?: bool, message: string, data?: array}
+     */
+    public function syncBc11ForShipment(
+        Shipment $shipment,
+        string $blNo,
+        string $blDate,
+        string $officeCode = '020100',
+        ?string $consigneeName = null
+    ): array {
+        if (!$this->isConfigured()) {
+            return ['ok' => false, 'found' => false, 'message' => 'CEISA Bridge belum dikonfigurasi di server.'];
+        }
+
+        $cleanBl = trim($blNo);
+        $cleanDate = trim($blDate);
+        $cleanOffice = preg_replace('/[^0-9]/', '', $officeCode) ?: '020100';
+
+        if ($cleanBl === '' || $cleanDate === '') {
+            return ['ok' => false, 'found' => false, 'message' => 'Nomor B/L (atau AWB) dan Tanggal B/L wajib diisi untuk cek BC 1.1.'];
+        }
+
+        $baseUrl = rtrim((string) config('services.ceisa_bridge.base_url'), '/');
+        $secret  = trim((string) config('services.ceisa_bridge.secret'));
+        $nama    = trim((string) ($consigneeName ?: ($shipment->consignee_name ?: $shipment->customer?->company_name ?: '')));
+        // Hilangkan awalan PT./CV. agar lebih cocok dengan manifest DJBC
+        $namaClean = trim((string) preg_replace('/^(PT\.?|CV\.?|UD\.?)\s+/i', '', $nama));
+
+        try {
+            $resp = Http::timeout(25)
+                ->withHeaders([
+                    'X-M2B-Bridge-Secret' => $secret,
+                    'Accept'              => 'application/json',
+                ])
+                ->get("{$baseUrl}/api/bridge/bc11", array_filter([
+                    'noHostBl'   => $cleanBl,
+                    'tglHostBl'  => $cleanDate,
+                    'kodeKantor' => $cleanOffice,
+                    'nama'       => $namaClean !== '' ? $namaClean : null,
+                ]));
+
+            $json = $resp->json();
+            if (!$resp->successful() || !is_array($json)) {
+                $errMsg = data_get($json, 'message') ?: ('CEISA Bridge HTTP ' . $resp->status());
+                return ['ok' => false, 'found' => false, 'message' => $errMsg];
+            }
+
+            $data  = is_array($json['data'] ?? null) ? $json['data'] : [];
+            $found = !empty($json['found']) && !empty($data['noBc11']);
+            $wasIssued = $shipment->bc11_status === 'issued' && filled($shipment->bc11_number);
+
+            $parseDate = static function (?string $raw): ?string {
+                if (empty($raw)) return null;
+                try {
+                    if (preg_match('/^(\d{2})-(\d{2})-(\d{4})$/', trim($raw), $m)) {
+                        return "{$m[3]}-{$m[2]}-{$m[1]}";
+                    }
+                    return \Carbon\Carbon::parse($raw)->toDateString();
+                } catch (\Throwable) {
+                    return null;
+                }
+            };
+
+            $updates = [
+                'bc11_bl_no'           => $cleanBl,
+                'bc11_bl_date'         => $parseDate($cleanDate),
+                'bc11_office_code'     => $cleanOffice,
+                'bc11_last_checked_at' => now(),
+                'bc11_payload'         => $data,
+                'bc11_status'          => $found ? 'issued' : 'not_found',
+            ];
+
+            if ($found) {
+                $updates['bc11_number']       = trim((string) ($data['noBc11'] ?? ''));
+                $updates['bc11_date']         = $parseDate($data['tglBc11'] ?? null);
+                $updates['bc11_pos']          = trim((string) ($data['noPos'] ?? '')) ?: null;
+                $updates['bc11_tps_code']     = trim((string) ($data['kodeGudang'] ?? '')) ?: null;
+                $updates['bc11_vessel_name']  = trim((string) ($data['namaSaranaPengangkut'] ?? '')) ?: null;
+                $updates['bc11_voyage_no']    = trim((string) ($data['noVoyage'] ?? '')) ?: null;
+                $updates['bc11_arrival_date'] = $parseDate($data['tglTiba'] ?? null);
+            }
+
+            $shipment->update($updates);
+            $shipment->refresh();
+
+            $newlyIssued = $found && !$wasIssued;
+            if ($newlyIssued && $shipment->bc11_notified_at === null) {
+                $shipment->update(['bc11_notified_at' => now()]);
+                $this->notifyBc11Issued($shipment);
+            }
+
+            return [
+                'ok'           => true,
+                'found'        => $found,
+                'newly_issued' => $newlyIssued,
+                'message'      => (string) ($json['message'] ?? ($found ? 'BC 1.1 Terbit!' : 'BC 1.1 belum ditemukan.')),
+                'data'         => $data,
+            ];
+        } catch (\Throwable $e) {
+            Log::warning('CeisaBridgeService::syncBc11ForShipment failed: ' . $e->getMessage());
+            return ['ok' => false, 'found' => false, 'message' => 'Gagal menghubungi CEISA Bridge: ' . $e->getMessage()];
+        }
+    }
+
+    /**
+     * Kirim notifikasi lonceng + suara iPhone (Web Push) + Telegram saat BC 1.1 resmi terbit.
+     */
+    protected function notifyBc11Issued(Shipment $shipment): void
+    {
+        $ref = $shipment->awb_number ?: ('#' . $shipment->id);
+        $cust = $shipment->customer?->company_name ?: 'Customer';
+        $noBc = $shipment->bc11_number ?: '-';
+        $pos  = $shipment->bc11_pos ?: '-';
+        $tps  = $shipment->bc11_tps_code ?: '-';
+
+        $title = "🟢 BC 1.1 Terbit · {$ref}";
+        $body  = "{$cust} — No. BC 1.1: {$noBc} (Pos {$pos}, TPS {$tps}). Silakan segera submit PIB!";
+        $url   = "/admin/shipments/{$shipment->id}";
+
+        try {
+            if (Schema::hasTable('notifications')) {
+                $staffIds = \App\Models\User::where(function ($q) {
+                    $q->whereIn('role', ['super_admin', 'director', 'admin', 'manager', 'supervisor', 'staff_operations', 'staff_ppjk', 'staff_documentation']);
+                })->pluck('id');
+
+                foreach ($staffIds as $uid) {
+                    \App\Models\Notification::create([
+                        'user_id' => $uid,
+                        'type'    => 'ceisa_bc11_issued',
+                        'title'   => $title,
+                        'message' => $body,
+                        'link'    => $url,
+                        'is_read' => false,
+                    ]);
+                }
+            }
+        } catch (\Throwable $e) {
+            Log::warning('BC 1.1 bell notification failed: ' . $e->getMessage());
+        }
+
+        try {
+            app(WebPushService::class)->sendToInternalStaff([
+                'title' => $title,
+                'body'  => $body,
+                'url'   => $url,
+                'tag'   => 'm2b-bc11-' . $shipment->id,
+            ]);
+        } catch (\Throwable $e) {
+            Log::warning('BC 1.1 WebPush failed: ' . $e->getMessage());
+        }
+
+        try {
+            app(TelegramAlertService::class)->sendRawMessage("<b>{$title}</b>\n{$body}\n🔗 https://portal.m2b.co.id{$url}");
+        } catch (\Throwable $e) {
+            Log::warning('BC 1.1 Telegram alert failed: ' . $e->getMessage());
+        }
+    }
 }

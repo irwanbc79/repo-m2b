@@ -132,6 +132,14 @@ class ShipmentDetail extends Component
     public bool $showCeisaPicker = false;
     public bool $showCeisaDetailModal = false;
 
+    // ===== BC 1.1 Inward Manifest Live (DJBC) =====
+    public string $bc11BlInput = '';
+    public string $bc11BlDateInput = '';
+    public string $bc11OfficeInput = '020100';
+    public string $bc11ConsigneeInput = '';
+    public ?string $bc11Feedback = null;
+    public string $bc11FeedbackType = 'info';
+
     // ===== Panvaya Live Container / B/L / Air Cargo (MAWB) Tracking =====
     public string $trackingContainerInput = '';
     public string $trackingScacInput = '';
@@ -153,6 +161,17 @@ class ShipmentDetail extends Component
         ])->findOrFail($id);
 
         $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+
+        // Pre-fill input Cek BC 1.1 (khusus impor)
+        $detectedBl = $this->shipment->bc11_bl_no
+            ?: ($this->shipment->bl_number
+                ?: \App\Services\PanvayaTrackingService::detectBlFromShipment($this->shipment));
+        $this->bc11BlInput = (string) ($detectedBl ?? '');
+        $this->bc11BlDateInput = $this->shipment->bc11_bl_date
+            ? $this->shipment->bc11_bl_date->toDateString()
+            : '';
+        $this->bc11OfficeInput = (string) ($this->shipment->bc11_office_code ?: '020100');
+        $this->bc11ConsigneeInput = (string) ($this->shipment->consignee_name ?: ($this->shipment->customer?->company_name ?? ''));
         $isAir = strtolower((string) ($this->shipment->shipment_type ?? '')) === 'air';
         $savedRefType = data_get($this->shipment->tracking_payload, 'ref_type');
         $this->trackingRefType = $savedRefType ?: ($isAir ? 'awb' : 'container');
@@ -193,6 +212,37 @@ class ShipmentDetail extends Component
     public function openCeisaDetail(): void
     {
         $this->showCeisaDetailModal = true;
+    }
+
+    public function checkBc11Live(): void
+    {
+        abort_unless($this->canManage(), 403);
+        $this->bc11Feedback = null;
+
+        $bridge = app(\App\Services\CeisaBridgeService::class);
+        $res = $bridge->syncBc11ForShipment(
+            $this->shipment,
+            $this->bc11BlInput,
+            $this->bc11BlDateInput,
+            $this->bc11OfficeInput ?: '020100',
+            $this->bc11ConsigneeInput
+        );
+
+        $this->shipment->refresh();
+
+        if (!$res['ok']) {
+            $this->bc11FeedbackType = 'error';
+            $this->bc11Feedback = $res['message'];
+            return;
+        }
+
+        if ($res['found']) {
+            $this->bc11FeedbackType = 'success';
+            $this->bc11Feedback = $res['message'] . (!empty($res['newly_issued']) ? ' (Notifikasi iPhone & Lonceng terkirim ke tim operasional!)' : '');
+        } else {
+            $this->bc11FeedbackType = 'warning';
+            $this->bc11Feedback = $res['message'] . ' — Auto-check tiap 30 menit aktif.';
+        }
     }
 
     public function pickCeisaNomorAju(string $nomorAju): void
@@ -242,6 +292,17 @@ class ShipmentDetail extends Component
         if ($result['ok']) {
             $this->shipment->refresh();
             $this->ceisaNomorAjuInput = (string) ($this->shipment->ceisa_nomor_aju ?? '');
+
+        // Pre-fill input Cek BC 1.1 (khusus impor)
+        $detectedBl = $this->shipment->bc11_bl_no
+            ?: ($this->shipment->bl_number
+                ?: \App\Services\PanvayaTrackingService::detectBlFromShipment($this->shipment));
+        $this->bc11BlInput = (string) ($detectedBl ?? '');
+        $this->bc11BlDateInput = $this->shipment->bc11_bl_date
+            ? $this->shipment->bc11_bl_date->toDateString()
+            : '';
+        $this->bc11OfficeInput = (string) ($this->shipment->bc11_office_code ?: '020100');
+        $this->bc11ConsigneeInput = (string) ($this->shipment->consignee_name ?: ($this->shipment->customer?->company_name ?? ''));
             $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
             $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
             session()->flash('message', '✅ ' . $result['message']);
