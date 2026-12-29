@@ -17,7 +17,7 @@ class ManifestManager extends Component
     // Ad-hoc / Live BC 1.1 Checker (bebas tanpa harus punya shipment, atau bisa ditautkan ke shipment)
     public string $blNo = '';
     public string $blDate = '';
-    public string $officeCode = '020100';
+    public string $officeCode = '010700';
     public string $consigneeName = '';
     public ?int $linkShipmentId = null;
 
@@ -38,7 +38,7 @@ class ManifestManager extends Component
     public ?int $assignShipmentId = null;
     public string $assignBlNo = '';
     public string $assignBlDate = '';
-    public string $assignOffice = '020100';
+    public string $assignOffice = '010700';
 
     public function updating($property): void
     {
@@ -58,7 +58,7 @@ class ManifestManager extends Component
         }
         $this->blNo = (string) ($s->bc11_bl_no ?: ($s->bl_number ?: PanvayaTrackingService::detectBlFromShipment($s)));
         $this->blDate = $s->bc11_bl_date ? $s->bc11_bl_date->toDateString() : '';
-        $this->officeCode = (string) ($s->bc11_office_code ?: '020100');
+        $this->officeCode = (string) ($s->bc11_office_code ?: '010700');
         $this->consigneeName = (string) ($s->consignee_name ?: ($s->customer?->company_name ?? ''));
     }
 
@@ -80,7 +80,7 @@ class ManifestManager extends Component
                     $shipment,
                     $this->blNo,
                     $this->blDate,
-                    $this->officeCode ?: '020100',
+                    $this->officeCode ?: '010700',
                     $this->consigneeName
                 );
                 $this->applyLiveFeedback($res, $shipment->awb_number);
@@ -91,7 +91,7 @@ class ManifestManager extends Component
         $res = $bridge->queryBc11Standalone(
             $this->blNo,
             $this->blDate,
-            $this->officeCode ?: '020100',
+            $this->officeCode ?: '010700',
             $this->consigneeName
         );
         $this->applyLiveFeedback($res, null);
@@ -110,7 +110,7 @@ class ManifestManager extends Component
             'message'     => (string) ($res['message'] ?? ''),
             'bl_no'       => trim($this->blNo),
             'bl_date'     => trim($this->blDate),
-            'office_code' => $this->officeCode ?: '020100',
+            'office_code' => $this->officeCode ?: '010700',
             'linked_awb'  => $linkedAwb,
             'data'        => (array) ($res['data'] ?? []),
         ];
@@ -130,7 +130,7 @@ class ManifestManager extends Component
         $this->assignShipmentId = $s->id;
         $this->assignBlNo = (string) ($s->bc11_bl_no ?: ($s->bl_number ?: PanvayaTrackingService::detectBlFromShipment($s)));
         $this->assignBlDate = $s->bc11_bl_date ? $s->bc11_bl_date->toDateString() : '';
-        $this->assignOffice = (string) ($s->bc11_office_code ?: '020100');
+        $this->assignOffice = (string) ($s->bc11_office_code ?: '010700');
         $this->showAssignModal = true;
     }
 
@@ -167,7 +167,7 @@ class ManifestManager extends Component
             $s,
             (string) $s->bc11_bl_no,
             $s->bc11_bl_date->toDateString(),
-            (string) ($s->bc11_office_code ?: '020100')
+            (string) ($s->bc11_office_code ?: '010700')
         );
 
         if ($res['ok'] && $res['found']) {
@@ -202,7 +202,7 @@ class ManifestManager extends Component
                 $s,
                 (string) $s->bc11_bl_no,
                 $s->bc11_bl_date->toDateString(),
-                (string) ($s->bc11_office_code ?: '020100')
+                (string) ($s->bc11_office_code ?: '010700')
             );
             if (!empty($res['found'])) {
                 $issued++;

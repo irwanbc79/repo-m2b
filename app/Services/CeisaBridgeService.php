@@ -521,14 +521,23 @@ class CeisaBridgeService
     }
 
     public const CUSTOMS_OFFICES = [
-        '020100' => '020100 — KPPBC TMP Belawan',
-        '020800' => '020800 — KPPBC TMP B Kualanamu',
-        '020200' => '020200 — KPPBC TMP B Medan',
+        '010700' => '010700 — KPPBC TMP Belawan',
+        '010100' => '010100 — KPPBC TMP B Kualanamu',
+        '010800' => '010800 — KPPBC TMP B Medan',
+        '011200' => '011200 — KPPBC TMP C Kuala Tanjung',
+        '020400' => '020400 — KPU BC Tipe B Batam',
+        '020100' => '020100 — KPPBC TMP B Pekanbaru',
+        '020200' => '020200 — KPPBC TMP B Dumai',
+        '030100' => '030100 — KPPBC TMP B Palembang',
         '040300' => '040300 — KPU BC Tipe A Tanjung Priok',
         '050100' => '050100 — KPU BC Tipe C Soekarno-Hatta',
-        '070100' => '070100 — KPPBC TMP Tanjung Perak',
+        '040400' => '040400 — KPPBC TMP A Marunda',
+        '050900' => '050900 — KPPBC TMP Cikarang',
         '060100' => '060100 — KPPBC TMP Tanjung Emas',
-        '010900' => '010900 — KPU BC Tipe B Batam',
+        '070100' => '070100 — KPPBC TMP Tanjung Perak',
+        '070500' => '070500 — KPPBC TMP Juanda',
+        '080100' => '080100 — KPPBC TMP Ngurah Rai',
+        '110100' => '110100 — KPPBC TMP B Makassar',
     ];
 
     /**
@@ -539,7 +548,7 @@ class CeisaBridgeService
     public function queryBc11Standalone(
         string $blNo,
         string $blDate,
-        string $officeCode = '020100',
+        string $officeCode = '010700',
         ?string $consigneeName = null
     ): array {
         if (!$this->isConfigured()) {
@@ -548,7 +557,7 @@ class CeisaBridgeService
 
         $cleanBl = trim($blNo);
         $cleanDate = trim($blDate);
-        $cleanOffice = preg_replace('/[^0-9]/', '', $officeCode) ?: '020100';
+        $cleanOffice = preg_replace('/[^0-9]/', '', $officeCode) ?: '010700';
 
         if ($cleanBl === '' || $cleanDate === '') {
             return ['ok' => false, 'found' => false, 'message' => 'Nomor B/L (atau AWB) dan Tanggal B/L wajib diisi.'];
@@ -601,7 +610,7 @@ class CeisaBridgeService
         Shipment $shipment,
         string $blNo,
         string $blDate,
-        string $officeCode = '020100',
+        string $officeCode = '010700',
         ?string $consigneeName = null
     ): array {
         if (!$this->isConfigured()) {
@@ -610,7 +619,7 @@ class CeisaBridgeService
 
         $cleanBl = trim($blNo);
         $cleanDate = trim($blDate);
-        $cleanOffice = preg_replace('/[^0-9]/', '', $officeCode) ?: '020100';
+        $cleanOffice = preg_replace('/[^0-9]/', '', $officeCode) ?: '010700';
 
         if ($cleanBl === '' || $cleanDate === '') {
             return ['ok' => false, 'found' => false, 'message' => 'Nomor B/L (atau AWB) dan Tanggal B/L wajib diisi untuk cek BC 1.1.'];

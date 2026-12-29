@@ -233,7 +233,7 @@
                                 <div class="text-[11px] text-slate-500">
                                     Tgl B/L: {{ $s->bc11_bl_date?->format('d M Y') ?? '-' }}
                                 </div>
-                                <div class="text-[10px] text-slate-400 font-mono">Kantor: {{ $s->bc11_office_code ?: '020100' }}</div>
+                                <div class="text-[10px] text-slate-400 font-mono">Kantor: {{ $s->bc11_office_code ?: '010700' }}</div>
                             </td>
 
                             <td class="py-3 px-4 align-top">

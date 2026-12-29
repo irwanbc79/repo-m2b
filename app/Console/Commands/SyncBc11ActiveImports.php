@@ -42,7 +42,7 @@ class SyncBc11ActiveImports extends Command
                 $s,
                 (string) $s->bc11_bl_no,
                 $s->bc11_bl_date->toDateString(),
-                (string) ($s->bc11_office_code ?: '020100')
+                (string) ($s->bc11_office_code ?: '010700')
             );
             if (!empty($res['found'])) {
                 $issued++;

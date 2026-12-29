@@ -135,7 +135,7 @@ class ShipmentDetail extends Component
     // ===== BC 1.1 Inward Manifest Live (DJBC) =====
     public string $bc11BlInput = '';
     public string $bc11BlDateInput = '';
-    public string $bc11OfficeInput = '020100';
+    public string $bc11OfficeInput = '010700';
     public string $bc11ConsigneeInput = '';
     public ?string $bc11Feedback = null;
     public string $bc11FeedbackType = 'info';
@@ -170,7 +170,7 @@ class ShipmentDetail extends Component
         $this->bc11BlDateInput = $this->shipment->bc11_bl_date
             ? $this->shipment->bc11_bl_date->toDateString()
             : '';
-        $this->bc11OfficeInput = (string) ($this->shipment->bc11_office_code ?: '020100');
+        $this->bc11OfficeInput = (string) ($this->shipment->bc11_office_code ?: '010700');
         $this->bc11ConsigneeInput = (string) ($this->shipment->consignee_name ?: ($this->shipment->customer?->company_name ?? ''));
         $isAir = strtolower((string) ($this->shipment->shipment_type ?? '')) === 'air';
         $savedRefType = data_get($this->shipment->tracking_payload, 'ref_type');
@@ -224,7 +224,7 @@ class ShipmentDetail extends Component
             $this->shipment,
             $this->bc11BlInput,
             $this->bc11BlDateInput,
-            $this->bc11OfficeInput ?: '020100',
+            $this->bc11OfficeInput ?: '010700',
             $this->bc11ConsigneeInput
         );
 
@@ -301,7 +301,7 @@ class ShipmentDetail extends Component
         $this->bc11BlDateInput = $this->shipment->bc11_bl_date
             ? $this->shipment->bc11_bl_date->toDateString()
             : '';
-        $this->bc11OfficeInput = (string) ($this->shipment->bc11_office_code ?: '020100');
+        $this->bc11OfficeInput = (string) ($this->shipment->bc11_office_code ?: '010700');
         $this->bc11ConsigneeInput = (string) ($this->shipment->consignee_name ?: ($this->shipment->customer?->company_name ?? ''));
             $this->trackingContainerInput = \App\Services\PanvayaTrackingService::detectContainerFromShipment($this->shipment);
             $this->trackingScacInput = \App\Services\PanvayaTrackingService::detectScacFromShipment($this->shipment);
