@@ -891,6 +891,7 @@ class EmailInbox extends Component
         $body = str_replace("{original_subject}", $subjectForTemplate, $body);
         
         $this->replyBody = $body;
+        $this->dispatch('email-editor-set-content', html: nl2br(e($body)));
 
         // Jika mode compose dan subjek masih kosong, otomatis berikan subjek dari nama template
         if ($this->emailMode === 'compose' && empty(trim($this->replySubject))) {
@@ -950,6 +951,7 @@ class EmailInbox extends Component
         $this->replyCc = $this->defaultReplyCc();
         $this->replySubject = '';
         $this->replyBody = '';
+        $this->dispatch('email-editor-set-content', html: '');
         $this->forwardAttachments = [];
         $this->resetNewAttachments();
         $this->showReplyModal = true;
@@ -990,6 +992,7 @@ class EmailInbox extends Component
         $this->replyCc = $this->defaultReplyCc();
         $this->replySubject = 'Re: ' . $this->selectedEmail['subject'];
         $this->replyBody = '';
+        $this->dispatch('email-editor-set-content', html: '');
         $this->forwardAttachments = [];
         $this->resetNewAttachments();
         $this->showReplyModal = true;
@@ -1006,6 +1009,7 @@ class EmailInbox extends Component
         $this->replyCc = $this->defaultReplyCc();
         $this->replySubject = 'Fwd: ' . $this->selectedEmail['subject'];
         $this->replyBody = '';
+        $this->dispatch('email-editor-set-content', html: '');
 
         // Auto-select all attachments for forwarding
         $this->forwardAttachments = [];
@@ -1113,10 +1117,16 @@ class EmailInbox extends Component
         $this->replyTo = trim((string) $this->replyTo);
         $this->replySubject = trim((string) $this->replySubject);
 
+        $plainTextLength = mb_strlen(trim(html_entity_decode(strip_tags((string) $this->replyBody), ENT_QUOTES | ENT_HTML5, 'UTF-8')));
+        if ($plainTextLength < 3) {
+            $this->addError('replyBody', 'Isi pesan email tidak boleh kosong (minimal 3 karakter teks).');
+            return;
+        }
+
         $rules = [
             'replyTo' => 'required|email',
             'replySubject' => 'required|string',
-            'replyBody' => 'required|string|min:5',
+            'replyBody' => 'required|string',
             'newAttachments.*' => 'file|max:10240|mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx,csv,txt,zip',
         ];
 
@@ -1125,7 +1135,6 @@ class EmailInbox extends Component
             'replyTo.email' => 'Format email penerima tidak valid.',
             'replySubject.required' => 'Subjek email tidak boleh kosong.',
             'replyBody.required' => 'Isi pesan email tidak boleh kosong.',
-            'replyBody.min' => 'Isi pesan email minimal 5 karakter.',
             'newAttachments.*.max' => 'Ukuran file lampiran maksimal 10MB per file.',
             'newAttachments.*.mimes' => 'Format lampiran harus PDF, gambar, Office, CSV, TXT, atau ZIP.',
         ]);
@@ -1157,7 +1166,8 @@ class EmailInbox extends Component
             ? DB::table('emails')->where('id', $this->selectedEmail['db_id'])->first()
             : null;
 
-        $htmlBody = nl2br(e($this->replyBody));
+        $sanitizedRichBody = $this->prepareSafeEmailHtml((string) $this->replyBody);
+        $htmlBody = '<div style="font-family: -apple-system, BlinkMacSystemFont, \'Segoe UI\', Roboto, Arial, sans-serif; font-size: 14px; line-height: 1.6; color: #1e293b;">' . $sanitizedRichBody . '</div>';
 
         if ($originalEmail) {
             $headerLabel = $this->emailMode === 'forward' ? 'Forwarded Message' : 'Original Message';
@@ -1276,7 +1286,7 @@ class EmailInbox extends Component
                 'to_email' => $this->replyTo,
                 'cc_email' => $ccString,
                 'subject' => $this->replySubject,
-                'body' => $this->replyBody,
+                'body' => $sanitizedRichBody,
                 'user_id' => auth()->id(),
                 'user_name' => auth()->user()->name,
                 'sent_at' => now(),
@@ -1328,6 +1338,7 @@ class EmailInbox extends Component
             $this->showReplyModal = false;
             $this->sendError = null;
             $this->reset(['replyTo', 'replyCc', 'replySubject', 'replyBody', 'forwardAttachments', 'emailMode']);
+        $this->dispatch('email-editor-set-content', html: '');
             $this->resetNewAttachments();
             
         } catch (\Throwable $e) {
@@ -1420,11 +1431,49 @@ class EmailInbox extends Component
         }
     }
 
+    /**
+     * Sanitasi HTML dari Rich Email Editor agar aman dari XSS dan tetap mempertahankan
+     * format MS Word / Excel / AI (tabel, bold, list, warna, link) saat diterima Gmail/Outlook.
+     */
+    protected function prepareSafeEmailHtml(string $raw): string
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return '';
+        }
+
+        // Jika teks polos tanpa tag HTML, tetap konversi newline seperti biasa
+        if (!preg_match('/<[a-z][\s\S]*>/i', $trimmed)) {
+            return nl2br(e($trimmed));
+        }
+
+        // Hapus tag berbahaya & komentar kondisional MS Office
+        $clean = preg_replace('/<!--[\s\S]*?-->/', '', $trimmed);
+        $clean = preg_replace('/<(script|style|iframe|object|embed|form|input|button|textarea|meta|link)\b[^>]*>[\s\S]*?<\/\1>/i', '', (string) $clean);
+        $clean = preg_replace('/<(script|style|iframe|object|embed|form|input|button|textarea|meta|link)\b[^>]*\/?>/i', '', (string) $clean);
+
+        // Hanya izinkan tag pemformatan email yang aman
+        $allowed = '<p><br><b><strong><i><em><u><s><strike><del><ul><ol><li><h1><h2><h3><h4><table><thead><tbody><tfoot><tr><th><td><a><blockquote><hr><span><div><pre><code>';
+        $clean = strip_tags((string) $clean, $allowed);
+
+        // Hapus event handler on*="..." dan tautan javascript:
+        $clean = preg_replace('/\s+on[a-z]+\s*=\s*(?:"[^"]*"|\'[^\']*\'|[^\s>]+)/i', '', $clean);
+        $clean = preg_replace('/(href|src)\s*=\s*(["\'])\s*javascript:[^"\']*\2/i', '$1="#"', (string) $clean);
+
+        // Pastikan tabel tanpa atribut style tetap punya border rapi di Gmail/Outlook
+        $clean = preg_replace('/<table(?![^>]*style=)([^>]*)>/i', '<table style="border-collapse:collapse;width:100%;margin:10px 0;font-size:13px;"$1>', (string) $clean);
+        $clean = preg_replace('/<th(?![^>]*style=)([^>]*)>/i', '<th style="border:1px solid #cbd5e1;padding:6px 10px;background-color:#f1f5f9;font-weight:700;text-align:left;"$1>', (string) $clean);
+        $clean = preg_replace('/<td(?![^>]*style=)([^>]*)>/i', '<td style="border:1px solid #cbd5e1;padding:6px 10px;text-align:left;vertical-align:top;"$1>', (string) $clean);
+
+        return trim((string) $clean);
+    }
+
     public function closeReplyModal()
     {
         $this->showReplyModal = false;
         $this->sendError = null;
         $this->reset(['replyTo', 'replyCc', 'replySubject', 'replyBody', 'forwardAttachments', 'emailMode']);
+        $this->dispatch('email-editor-set-content', html: '');
         $this->resetNewAttachments();
     }
 
