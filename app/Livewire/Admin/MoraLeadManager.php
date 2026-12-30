@@ -40,6 +40,7 @@ class MoraLeadManager extends Component
 
     // Active Lead Detail ID
     public $selectedLeadId = null;
+    public int $chatMessageLimit = 40;
 
     // Lead Update Fields
     public string $leadName = '';
@@ -217,6 +218,11 @@ class MoraLeadManager extends Component
             ->sum('deal_value') ?? 0;
     }
 
+    public function loadOlderMessages(): void
+    {
+        $this->chatMessageLimit = min(240, $this->chatMessageLimit + 40);
+    }
+
     public function setFilter(string $filter): void
     {
         $this->filter = $filter;
@@ -226,6 +232,7 @@ class MoraLeadManager extends Component
     public function selectLead($id): void
     {
         $this->selectedLeadId = $id;
+        $this->chatMessageLimit = 40;
         $lead = MoraLeadNotification::find($id);
 
         if ($lead) {
@@ -1192,8 +1199,23 @@ class MoraLeadManager extends Component
         $leads = $query->withCount('waMessages')->paginate(15);
         $salesReps = User::orderBy('name')->get(['id', 'name', 'role', 'roles']);
         $selectedLead = $this->selectedLeadId
-            ? MoraLeadNotification::with(['assignee', 'waDevice', 'waMessages.sender'])->find($this->selectedLeadId)
+            ? MoraLeadNotification::with(['assignee', 'waDevice'])->withCount('waMessages')->find($this->selectedLeadId)
             : null;
+
+        $totalChatMessages = 0;
+        if ($selectedLead) {
+            $totalChatMessages = (int) ($selectedLead->wa_messages_count ?? 0);
+            $visibleMessages = $selectedLead->waMessages()
+                ->with('sender')
+                ->reorder()
+                ->orderByDesc('wa_timestamp')
+                ->orderByDesc('id')
+                ->limit($this->chatMessageLimit)
+                ->get()
+                ->reverse()
+                ->values();
+            $selectedLead->setRelation('waMessages', $visibleMessages);
+        }
 
         $waDevices = Schema::hasTable('wa_devices')
             ? WaDevice::with('user:id,name')->orderByDesc('is_primary')->orderBy('label')->get()
@@ -1213,13 +1235,14 @@ class MoraLeadManager extends Component
             : null;
 
         return view('livewire.admin.mora-lead-manager', [
-            'leads'           => $leads,
-            'salesReps'       => $salesReps,
-            'selectedLead'    => $selectedLead,
-            'salesKpi'        => $salesKpi,
-            'waDevices'       => $waDevices,
-            'unassignedCount' => $unassignedCount,
-            'overdueCount'    => $overdueCount,
+            'leads'             => $leads,
+            'salesReps'         => $salesReps,
+            'selectedLead'      => $selectedLead,
+            'totalChatMessages' => $totalChatMessages,
+            'salesKpi'          => $salesKpi,
+            'waDevices'         => $waDevices,
+            'unassignedCount'   => $unassignedCount,
+            'overdueCount'      => $overdueCount,
         ])->layout('layouts.admin', ['title' => 'MORA Leads — Sales CRM Dashboard']);
     }
 }

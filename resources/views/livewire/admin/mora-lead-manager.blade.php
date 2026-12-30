@@ -591,7 +591,7 @@
                                     <button x-show="showChatSearch && chatSearch !== ''" x-cloak type="button" @click="chatSearch = ''"
                                             class="text-xs text-slate-400 hover:text-rose-600 font-bold">✕</button>
                                 </div>
-                                <span class="text-[10px] text-slate-400 shrink-0">{{ $selectedLead->waMessages->count() }} pesan</span>
+                                <span class="text-[10px] text-slate-400 shrink-0">{{ $totalChatMessages ?? $selectedLead->waMessages->count() }} pesan</span>
                             </div>
 
                             {{-- Live Chat Messages (Auto-scroll + Pemisah Tanggal + Filter Cari) --}}
@@ -620,6 +620,15 @@
                                     }
                                  }"
                                  class="flex-1 overflow-y-auto p-4 space-y-3">
+                                @if(($totalChatMessages ?? 0) > $selectedLead->waMessages->count())
+                                    <div class="flex justify-center mb-2">
+                                        <button type="button" wire:click="loadOlderMessages" wire:loading.attr="disabled"
+                                                class="px-3.5 py-1.5 rounded-full text-[11px] font-bold bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 shadow-xs transition cursor-pointer">
+                                            <span wire:loading.remove wire:target="loadOlderMessages">⬆️ Muat pesan lebih lama ({{ ($totalChatMessages ?? 0) - $selectedLead->waMessages->count() }} pesan sebelumnya)</span>
+                                            <span wire:loading wire:target="loadOlderMessages">⏳ Memuat...</span>
+                                        </button>
+                                    </div>
+                                @endif
                                 @php $prevDateKey = null; @endphp
                                 @forelse($selectedLead->waMessages as $msg)
                                     @php
