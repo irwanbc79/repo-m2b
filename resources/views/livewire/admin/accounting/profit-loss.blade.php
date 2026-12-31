@@ -36,12 +36,12 @@
                     @foreach($revenues as $r)
                     <tr>
                         <td class="py-1 pl-4">{{ $r->name }}</td>
-                        <td class="text-right font-mono">{{ \App\Support\MoneyFormat::format($r->net_movement) }}</td>
+                        <td class="text-right font-mono">{{ number_format($r->net_movement, 0, ',', '.') }}</td>
                     </tr>
                     @endforeach
                     <tr class="font-bold bg-blue-50">
                         <td class="py-2 pl-4">Total Pendapatan</td>
-                        <td class="text-right text-blue-700">{{ \App\Support\MoneyFormat::format($totalRevenue) }}</td>
+                        <td class="text-right text-blue-700">{{ number_format($totalRevenue, 0, ',', '.') }}</td>
                     </tr>
                 </table>
             </div>
@@ -53,12 +53,12 @@
                     @foreach($cogs as $c)
                     <tr>
                         <td class="py-1 pl-4">{{ $c->name }}</td>
-                        <td class="text-right font-mono">{{ \App\Support\MoneyFormat::format($c->net_movement) }}</td>
+                        <td class="text-right font-mono">{{ number_format($c->net_movement, 0, ',', '.') }}</td>
                     </tr>
                     @endforeach
                     <tr class="font-bold bg-red-50">
                         <td class="py-2 pl-4">Total Beban Pokok</td>
-                        <td class="text-right text-red-700">({{ \App\Support\MoneyFormat::format($totalCOGS) }})</td>
+                        <td class="text-right text-red-700">({{ number_format($totalCOGS, 0, ',', '.') }})</td>
                     </tr>
                 </table>
             </div>
@@ -67,7 +67,7 @@
             <div class="flex justify-between items-center py-3 border-t-2 border-b-2 border-gray-200 bg-gray-50">
                 <span class="font-black text-lg uppercase pl-4">Laba Kotor</span>
                 <span class="font-black text-lg {{ $grossProfit >= 0 ? 'text-blue-900' : 'text-red-600' }}">
-                    Rp {{ \App\Support\MoneyFormat::format($grossProfit) }}
+                    Rp {{ number_format($grossProfit, 0, ',', '.') }}
                 </span>
             </div>
 
@@ -78,12 +78,12 @@
                     @foreach($expenses as $e)
                     <tr>
                         <td class="py-1 pl-4">{{ $e->name }}</td>
-                        <td class="text-right font-mono">{{ \App\Support\MoneyFormat::format($e->net_movement) }}</td>
+                        <td class="text-right font-mono">{{ number_format($e->net_movement, 0, ',', '.') }}</td>
                     </tr>
                     @endforeach
                     <tr class="font-bold bg-red-50">
                         <td class="py-2 pl-4">Total Beban Operasional</td>
-                        <td class="text-right text-red-700">({{ \App\Support\MoneyFormat::format($totalExpense) }})</td>
+                        <td class="text-right text-red-700">({{ number_format($totalExpense, 0, ',', '.') }})</td>
                     </tr>
                 </table>
             </div>
@@ -92,7 +92,7 @@
             <div class="flex justify-between items-center py-4 border-t-4 border-gray-800 mt-6">
                 <span class="font-black text-xl uppercase pl-4">LABA / (RUGI) BERSIH</span>
                 <span class="font-black text-2xl {{ $netProfit >= 0 ? 'text-green-600' : 'text-red-600' }}">
-                    Rp {{ \App\Support\MoneyFormat::format($netProfit) }}
+                    Rp {{ number_format($netProfit, 0, ',', '.') }}
                 </span>
             </div>
 

@@ -40,7 +40,7 @@
                     $endingBalance = $isDebitNormal ? ($openingBalance + $totalDebit - $totalCredit) : ($openingBalance + $totalCredit - $totalDebit);
                 @endphp
                 <span class="text-xl font-black {{ $endingBalance < 0 ? 'text-red-600' : 'text-green-600' }}">
-                    Rp {{ \App\Support\MoneyFormat::format($endingBalance) }}
+                    Rp {{ number_format($endingBalance, 0, ',', '.') }}
                 </span>
             </div>
         </div>
@@ -65,7 +65,7 @@
                         <td class="px-6 py-3">Saldo Awal (Opening Balance)</td>
                         <td class="px-6 py-3 text-right">-</td>
                         <td class="px-6 py-3 text-right">-</td>
-                        <td class="px-6 py-3 text-right">{{ \App\Support\MoneyFormat::format($openingBalance) }}</td>
+                        <td class="px-6 py-3 text-right">{{ number_format($openingBalance, 0, ',', '.') }}</td>
                     </tr>
 
                     @php $runningBalance = $openingBalance; @endphp
@@ -88,13 +88,13 @@
                                 @endif
                             </td>
                             <td class="px-6 py-3 text-right font-mono text-gray-700">
-                                {{ $item->debit > 0 ? \App\Support\MoneyFormat::format($item->debit) : '-' }}
+                                {{ $item->debit > 0 ? number_format($item->debit, 0, ',', '.') : '-' }}
                             </td>
                             <td class="px-6 py-3 text-right font-mono text-gray-700">
-                                {{ $item->credit > 0 ? \App\Support\MoneyFormat::format($item->credit) : '-' }}
+                                {{ $item->credit > 0 ? number_format($item->credit, 0, ',', '.') : '-' }}
                             </td>
                             <td class="px-6 py-3 text-right font-bold text-gray-900">
-                                {{ \App\Support\MoneyFormat::format($runningBalance) }}
+                                {{ number_format($runningBalance, 0, ',', '.') }}
                             </td>
                         </tr>
                     @empty
@@ -106,9 +106,9 @@
                 <tfoot class="bg-gray-50 font-bold border-t text-gray-700">
                     <tr>
                         <td colspan="3" class="px-6 py-3 text-right">Total Mutasi</td>
-                        <td class="px-6 py-3 text-right text-blue-700">{{ \App\Support\MoneyFormat::format($totalDebit) }}</td>
-                        <td class="px-6 py-3 text-right text-blue-700">{{ \App\Support\MoneyFormat::format($totalCredit) }}</td>
-                        <td class="px-6 py-3 text-right">{{ \App\Support\MoneyFormat::format($runningBalance) }}</td>
+                        <td class="px-6 py-3 text-right text-blue-700">{{ number_format($totalDebit, 0, ',', '.') }}</td>
+                        <td class="px-6 py-3 text-right text-blue-700">{{ number_format($totalCredit, 0, ',', '.') }}</td>
+                        <td class="px-6 py-3 text-right">{{ number_format($runningBalance, 0, ',', '.') }}</td>
                     </tr>
                 </tfoot>
             </table>

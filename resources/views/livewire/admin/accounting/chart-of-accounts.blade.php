@@ -139,9 +139,9 @@
                                 {{ $accountTypes[$acc->type] ?? $acc->type }}
                             </span>
                         </td>
-                        <td class="px-6 py-4 text-right text-gray-500 font-mono">{{ \App\Support\MoneyFormat::format($acc->opening_balance) }}</td>
+                        <td class="px-6 py-4 text-right text-gray-500 font-mono">{{ number_format($acc->opening_balance, 0, ',', '.') }}</td>
                         <td class="px-6 py-4 text-right font-mono font-bold {{ $isNegative ? 'text-red-600 font-black' : 'text-gray-800' }}">
-                            {{ \App\Support\MoneyFormat::format($acc->calculated_balance) }}
+                            {{ number_format($acc->calculated_balance, 0, ',', '.') }}
                         </td>
                         <td class="px-6 py-4 text-center">
                             <div class="flex justify-center items-center gap-1.5">
@@ -216,7 +216,7 @@
                     <p class="text-xs text-gray-500 mb-1.5">Saldo awal per tanggal cut-off/migrasi. Saldo berjalan saat ini akan otomatis dihitung dari saldo awal ditambah mutasi buku besar.</p>
                     <div class="relative">
                         <span class="absolute left-3 top-2 text-gray-500 text-sm">Rp</span>
-                        <input type="text" inputmode="decimal" wire:model="opening_balance" placeholder="0,00" class="w-full border rounded-lg pl-10 pr-3 py-2 text-sm text-right font-mono">
+                        <input type="number" wire:model="opening_balance" class="w-full border rounded-lg pl-10 pr-3 py-2 text-sm text-right font-mono">
                     </div>
                 </div>
             </div>
@@ -274,22 +274,22 @@
             <div class="grid grid-cols-2 md:grid-cols-4 gap-3 p-4 bg-slate-50 border-b border-gray-200">
                 <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-2xs">
                     <p class="text-xs text-gray-500 font-medium">Saldo Awal</p>
-                    <p class="text-base font-bold text-gray-800 font-mono">Rp {{ \App\Support\MoneyFormat::format($ledgerData['openingBalance']) }}</p>
+                    <p class="text-base font-bold text-gray-800 font-mono">Rp {{ number_format($ledgerData['openingBalance'], 0, ',', '.') }}</p>
                 </div>
                 <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-2xs">
                     <p class="text-xs text-gray-500 font-medium">Total Mutasi Debit</p>
-                    <p class="text-base font-bold text-emerald-600 font-mono">Rp {{ \App\Support\MoneyFormat::format($ledgerData['totalDebit']) }}</p>
+                    <p class="text-base font-bold text-emerald-600 font-mono">Rp {{ number_format($ledgerData['totalDebit'], 0, ',', '.') }}</p>
                 </div>
                 <div class="bg-white p-3 rounded-xl border border-gray-200 shadow-2xs">
                     <p class="text-xs text-gray-500 font-medium">Total Mutasi Kredit</p>
-                    <p class="text-base font-bold text-amber-600 font-mono">Rp {{ \App\Support\MoneyFormat::format($ledgerData['totalCredit']) }}</p>
+                    <p class="text-base font-bold text-amber-600 font-mono">Rp {{ number_format($ledgerData['totalCredit'], 0, ',', '.') }}</p>
                 </div>
                 <div class="p-3 rounded-xl border shadow-2xs {{ $ledgerData['closingBalance'] < 0 ? 'bg-red-50 border-red-300 text-red-900' : 'bg-blue-50 border-blue-200 text-blue-900' }}">
                     <p class="text-xs font-semibold {{ $ledgerData['closingBalance'] < 0 ? 'text-red-700' : 'text-blue-700' }}">
                         Saldo Berjalan Akhir {{ $ledgerData['closingBalance'] < 0 ? '(MINUS)' : '' }}
                     </p>
                     <p class="text-base font-black font-mono {{ $ledgerData['closingBalance'] < 0 ? 'text-red-700' : 'text-blue-900' }}">
-                        Rp {{ \App\Support\MoneyFormat::format($ledgerData['closingBalance']) }}
+                        Rp {{ number_format($ledgerData['closingBalance'], 0, ',', '.') }}
                     </p>
                 </div>
             </div>
@@ -353,7 +353,7 @@
                             <td class="px-4 py-2.5 text-right text-gray-400">-</td>
                             <td class="px-4 py-2.5 text-right text-gray-400">-</td>
                             <td class="px-4 py-2.5 text-right font-mono font-bold {{ $ledgerData['openingBalance'] < 0 ? 'text-red-600 bg-red-100/60' : 'text-slate-800' }}">
-                                {{ \App\Support\MoneyFormat::format($ledgerData['openingBalance']) }}
+                                {{ number_format($ledgerData['openingBalance'], 0, ',', '.') }}
                             </td>
                             <td class="px-3 py-2.5 text-center text-gray-300">-</td>
                         </tr>
@@ -376,10 +376,10 @@
                                 <div class="text-[10px] text-slate-400 mt-0.5">Oleh: {{ $row['creator_name'] }}</div>
                             </td>
                             <td class="px-4 py-2.5 text-right font-mono text-emerald-700">
-                                {{ $row['debit'] > 0 ? \App\Support\MoneyFormat::format($row['debit']) : '-' }}
+                                {{ $row['debit'] > 0 ? number_format($row['debit'], 0, ',', '.') : '-' }}
                             </td>
                             <td class="px-4 py-2.5 text-right font-mono text-amber-700">
-                                {{ $row['credit'] > 0 ? \App\Support\MoneyFormat::format($row['credit']) : '-' }}
+                                {{ $row['credit'] > 0 ? number_format($row['credit'], 0, ',', '.') : '-' }}
                             </td>
                             <td class="px-4 py-2.5 text-right font-mono font-bold whitespace-nowrap {{ $row['is_negative'] ? 'text-red-700 bg-red-100 font-black' : 'text-gray-900' }}">
                                 @if($row['is_negative'])
@@ -387,7 +387,7 @@
                                     <svg class="w-3.5 h-3.5 inline" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd"/></svg>
                                 </span>
                                 @endif
-                                {{ \App\Support\MoneyFormat::format($row['running_balance']) }}
+                                {{ number_format($row['running_balance'], 0, ',', '.') }}
                             </td>
                             <td class="px-3 py-2.5 text-center whitespace-nowrap">
                                 @if($this->canManage())
@@ -413,10 +413,10 @@
                     <tfoot class="bg-gray-100 font-bold border-t-2 border-gray-300 sticky bottom-0">
                         <tr>
                             <td colspan="3" class="px-4 py-2.5 text-right uppercase text-gray-600">Total Periode:</td>
-                            <td class="px-4 py-2.5 text-right font-mono text-emerald-700">Rp {{ \App\Support\MoneyFormat::format($ledgerData['totalDebit']) }}</td>
-                            <td class="px-4 py-2.5 text-right font-mono text-amber-700">Rp {{ \App\Support\MoneyFormat::format($ledgerData['totalCredit']) }}</td>
+                            <td class="px-4 py-2.5 text-right font-mono text-emerald-700">Rp {{ number_format($ledgerData['totalDebit'], 0, ',', '.') }}</td>
+                            <td class="px-4 py-2.5 text-right font-mono text-amber-700">Rp {{ number_format($ledgerData['totalCredit'], 0, ',', '.') }}</td>
                             <td class="px-4 py-2.5 text-right font-mono font-black {{ $ledgerData['closingBalance'] < 0 ? 'text-red-700 bg-red-200' : 'text-blue-900' }}">
-                                Rp {{ \App\Support\MoneyFormat::format($ledgerData['closingBalance']) }}
+                                Rp {{ number_format($ledgerData['closingBalance'], 0, ',', '.') }}
                             </td>
                             <td class="px-3 py-2.5"></td>
                         </tr>
@@ -522,11 +522,11 @@
                                         <input type="text" wire:model="editItems.{{ $idx }}.note" placeholder="Memo baris..." class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs focus:ring-1 focus:ring-blue-500">
                                     </td>
                                     <td class="p-2 text-right">
-                                        <input type="text" inputmode="decimal" placeholder="0,00" wire:model.live.debounce.300ms="editItems.{{ $idx }}.debit" wire:change="calculateEditJournalTotal"
+                                        <input type="number" step="any" wire:model.live.debounce.300ms="editItems.{{ $idx }}.debit" wire:change="calculateEditJournalTotal"
                                                class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-right font-mono text-emerald-700 font-semibold focus:ring-1 focus:ring-blue-500">
                                     </td>
                                     <td class="p-2 text-right">
-                                        <input type="text" inputmode="decimal" placeholder="0,00" wire:model.live.debounce.300ms="editItems.{{ $idx }}.credit" wire:change="calculateEditJournalTotal"
+                                        <input type="number" step="any" wire:model.live.debounce.300ms="editItems.{{ $idx }}.credit" wire:change="calculateEditJournalTotal"
                                                class="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-xs text-right font-mono text-amber-700 font-semibold focus:ring-1 focus:ring-blue-500">
                                     </td>
                                     <td class="p-2 text-center">
@@ -542,8 +542,8 @@
                             <tfoot class="bg-gray-100 font-bold border-t">
                                 <tr>
                                     <td colspan="2" class="px-3 py-2 text-right uppercase text-gray-600">Total Input:</td>
-                                    <td class="px-3 py-2 text-right font-mono text-emerald-700">Rp {{ \App\Support\MoneyFormat::format($editTotalDebit) }}</td>
-                                    <td class="px-3 py-2 text-right font-mono text-amber-700">Rp {{ \App\Support\MoneyFormat::format($editTotalCredit) }}</td>
+                                    <td class="px-3 py-2 text-right font-mono text-emerald-700">Rp {{ number_format($editTotalDebit, 0, ',', '.') }}</td>
+                                    <td class="px-3 py-2 text-right font-mono text-amber-700">Rp {{ number_format($editTotalCredit, 0, ',', '.') }}</td>
                                     <td></td>
                                 </tr>
                             </tfoot>
@@ -560,11 +560,11 @@
                         @if($isBalanced)
                             <svg class="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
                             <span class="font-bold">STATUS BALANCE:</span>
-                            <span>Debit & Kredit sudah seimbang (Rp {{ \App\Support\MoneyFormat::format($editTotalDebit) }}).</span>
+                            <span>Debit & Kredit sudah seimbang (Rp {{ number_format($editTotalDebit, 0, ',', '.') }}).</span>
                         @else
                             <svg class="w-4 h-4 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                             <span class="font-bold">BELUM BALANCE:</span>
-                            <span>Selisih Rp {{ \App\Support\MoneyFormat::format(abs($editTotalDebit - $editTotalCredit)) }}. Total debit harus sama dengan total kredit.</span>
+                            <span>Selisih Rp {{ number_format(abs($editTotalDebit - $editTotalCredit), 0, ',', '.') }}. Total debit harus sama dengan total kredit.</span>
                         @endif
                     </div>
                 </div>

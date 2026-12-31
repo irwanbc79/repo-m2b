@@ -72,7 +72,7 @@
             <div class="flex items-center justify-between">
                 <div>
                     <p class="text-sm text-gray-500">Total Kredit</p>
-                    <p class="text-xl font-bold text-blue-600">Rp {{ \App\Support\MoneyFormat::format($statistics['total_credit'] ?? 0) }}</p>
+                    <p class="text-xl font-bold text-blue-600">Rp {{ number_format($statistics['total_credit'] ?? 0, 0, ',', '.') }}</p>
                 </div>
                 <div class="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
                     <span class="text-2xl">💰</span>
@@ -259,7 +259,7 @@
                             <td class="px-4 py-3 whitespace-nowrap text-right">
                                 @if($trx->credit_amount > 0)
                                     <span class="text-green-600 font-medium">
-                                        +{{ \App\Support\MoneyFormat::format($trx->credit_amount) }}
+                                        +{{ number_format($trx->credit_amount, 0, ',', '.') }}
                                     </span>
                                 @else
                                     <span class="text-gray-400">-</span>
@@ -268,14 +268,14 @@
                             <td class="px-4 py-3 whitespace-nowrap text-right">
                                 @if($trx->debit_amount > 0)
                                     <span class="text-red-600 font-medium">
-                                        -{{ \App\Support\MoneyFormat::format($trx->debit_amount) }}
+                                        -{{ number_format($trx->debit_amount, 0, ',', '.') }}
                                     </span>
                                 @else
                                     <span class="text-gray-400">-</span>
                                 @endif
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap text-right text-sm text-gray-600">
-                                {{ \App\Support\MoneyFormat::format($trx->balance) }}
+                                {{ number_format($trx->balance, 0, ',', '.') }}
                             </td>
                             <td class="px-4 py-3 whitespace-nowrap text-center">
                                 @if($trx->is_reconciled)
@@ -452,7 +452,7 @@
                     <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs space-y-1">
                         <div class="flex justify-between">
                             <span class="text-blue-700">Tanggal: <strong>{{ $selectedTransaction->transaction_date->format('d M Y H:i') }}</strong></span>
-                            <span class="text-blue-900 font-bold text-sm">Rp {{ \App\Support\MoneyFormat::format($selectedTransaction->credit_amount) }}</span>
+                            <span class="text-blue-900 font-bold text-sm">Rp {{ number_format($selectedTransaction->credit_amount, 0, ',', '.') }}</span>
                         </div>
                         <p class="text-blue-800 font-medium truncate">
                             {{ $selectedTransaction->description }}
@@ -479,7 +479,7 @@
                                     </p>
                                     <p class="text-[11px] text-gray-400 font-mono mt-0.5">
                                         {{ \Carbon\Carbon::parse($payment['payment_date'])->format('d M Y') }} &bull; 
-                                        Rp {{ \App\Support\MoneyFormat::format($payment['amount']) }}
+                                        Rp {{ number_format($payment['amount'], 0, ',', '.') }}
                                     </p>
                                 </div>
                                 <button wire:click="matchWithPayment({{ $payment['id'] }})"
@@ -554,18 +554,18 @@
                         <div>
                             <p class="text-[11px] text-gray-500">Kredit</p>
                             <p class="text-xs sm:text-sm font-bold text-green-600">
-                                {{ $selectedTransaction->credit_amount > 0 ? '+Rp ' . \App\Support\MoneyFormat::format($selectedTransaction->credit_amount) : '-' }}
+                                {{ $selectedTransaction->credit_amount > 0 ? '+Rp ' . number_format($selectedTransaction->credit_amount, 0, ',', '.') : '-' }}
                             </p>
                         </div>
                         <div>
                             <p class="text-[11px] text-gray-500">Debit</p>
                             <p class="text-xs sm:text-sm font-bold text-red-600">
-                                {{ $selectedTransaction->debit_amount > 0 ? '-Rp ' . \App\Support\MoneyFormat::format($selectedTransaction->debit_amount) : '-' }}
+                                {{ $selectedTransaction->debit_amount > 0 ? '-Rp ' . number_format($selectedTransaction->debit_amount, 0, ',', '.') : '-' }}
                             </p>
                         </div>
                         <div>
                             <p class="text-[11px] text-gray-500">Saldo</p>
-                            <p class="text-xs sm:text-sm font-bold text-gray-800">Rp {{ \App\Support\MoneyFormat::format($selectedTransaction->balance) }}</p>
+                            <p class="text-xs sm:text-sm font-bold text-gray-800">Rp {{ number_format($selectedTransaction->balance, 0, ',', '.') }}</p>
                         </div>
                     </div>
 
@@ -617,9 +617,9 @@
                                         <span>{{ $item->account->code ?? '' }} - {{ $item->account->name ?? 'Akun' }}</span>
                                         <span class="font-bold">
                                             @if($item->debit > 0)
-                                                (Dr) Rp {{ \App\Support\MoneyFormat::format($item->debit) }}
+                                                (Dr) Rp {{ number_format($item->debit, 0, ',', '.') }}
                                             @else
-                                                (Cr) Rp {{ \App\Support\MoneyFormat::format($item->credit) }}
+                                                (Cr) Rp {{ number_format($item->credit, 0, ',', '.') }}
                                             @endif
                                         </span>
                                     </div>
@@ -679,7 +679,7 @@
                         <div class="flex items-baseline justify-between gap-2">
                             <span class="text-sm text-gray-800 font-medium truncate">{{ $journalTransaction->description }}</span>
                             <span class="text-lg font-black {{ $journalIsExpense ? 'text-red-600' : 'text-green-600' }} whitespace-nowrap">
-                                {{ $journalIsExpense ? '-' : '+' }}Rp {{ \App\Support\MoneyFormat::format($journalAmount) }}
+                                {{ $journalIsExpense ? '-' : '+' }}Rp {{ number_format($journalAmount, 0, ',', '.') }}
                             </span>
                         </div>
                     </div>
@@ -762,20 +762,20 @@
                                 @if($journalIsExpense)
                                     <div class="flex justify-between text-gray-800 bg-white p-1.5 rounded border border-gray-100">
                                         <span>(Debit) {{ $counterAcc->code }} - {{ $counterAcc->name }}</span>
-                                        <span class="font-bold text-blue-700">Rp {{ \App\Support\MoneyFormat::format($journalAmount) }}</span>
+                                        <span class="font-bold text-blue-700">Rp {{ number_format($journalAmount, 0, ',', '.') }}</span>
                                     </div>
                                     <div class="flex justify-between text-gray-800 bg-white p-1.5 rounded border border-gray-100 pl-4">
                                         <span>(Kredit) {{ $bankAcc->code }} - {{ $bankAcc->name }}</span>
-                                        <span class="font-bold text-gray-700">Rp {{ \App\Support\MoneyFormat::format($journalAmount) }}</span>
+                                        <span class="font-bold text-gray-700">Rp {{ number_format($journalAmount, 0, ',', '.') }}</span>
                                     </div>
                                 @else
                                     <div class="flex justify-between text-gray-800 bg-white p-1.5 rounded border border-gray-100">
                                         <span>(Debit) {{ $bankAcc->code }} - {{ $bankAcc->name }}</span>
-                                        <span class="font-bold text-blue-700">Rp {{ \App\Support\MoneyFormat::format($journalAmount) }}</span>
+                                        <span class="font-bold text-blue-700">Rp {{ number_format($journalAmount, 0, ',', '.') }}</span>
                                     </div>
                                     <div class="flex justify-between text-gray-800 bg-white p-1.5 rounded border border-gray-100 pl-4">
                                         <span>(Kredit) {{ $counterAcc->code }} - {{ $counterAcc->name }}</span>
-                                        <span class="font-bold text-gray-700">Rp {{ \App\Support\MoneyFormat::format($journalAmount) }}</span>
+                                        <span class="font-bold text-gray-700">Rp {{ number_format($journalAmount, 0, ',', '.') }}</span>
                                     </div>
                                 @endif
                             </div>

@@ -74,7 +74,7 @@
                             <div class="text-xs text-gray-500">Ref: {{ $j->reference_no ?? '-' }}</div>
                         </td>
                         <td class="px-6 py-4 text-center font-mono text-gray-800">
-                            Rp {{ \App\Support\MoneyFormat::format($j->items->sum('debit')) }}
+                            Rp {{ number_format($j->items->sum('debit'), 0, ',', '.') }}
                         </td>
                         <td class="px-6 py-4 text-center text-xs text-gray-500">
                             {{ $j->creator->name ?? 'System' }}
@@ -162,10 +162,10 @@
                                     </select>
                                 </td>
                                 <td class="p-2">
-                                    <input type="text" inputmode="decimal" wire:model.blur="items.{{ $index }}.debit" wire:change="calculateTotal" class="w-full border border-gray-300 rounded p-2 text-right font-mono focus:ring-blue-500" placeholder="0,00">
+                                    <input type="number" wire:model.blur="items.{{ $index }}.debit" wire:change="calculateTotal" class="w-full border border-gray-300 rounded p-2 text-right font-mono focus:ring-blue-500" placeholder="0">
                                 </td>
                                 <td class="p-2">
-                                    <input type="text" inputmode="decimal" wire:model.blur="items.{{ $index }}.credit" wire:change="calculateTotal" class="w-full border border-gray-300 rounded p-2 text-right font-mono focus:ring-blue-500" placeholder="0,00">
+                                    <input type="number" wire:model.blur="items.{{ $index }}.credit" wire:change="calculateTotal" class="w-full border border-gray-300 rounded p-2 text-right font-mono focus:ring-blue-500" placeholder="0">
                                 </td>
                                 <td class="p-2 text-center">
                                     <button wire:click="removeItem({{ $index }})" class="text-red-500 hover:text-red-700 font-bold text-lg">&times;</button>

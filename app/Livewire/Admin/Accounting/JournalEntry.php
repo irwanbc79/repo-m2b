@@ -7,7 +7,6 @@ use Livewire\WithPagination;
 use App\Models\Journal;
 use App\Models\Account;
 use App\Models\JournalItem;
-use App\Support\MoneyFormat;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -162,8 +161,8 @@ class JournalEntry extends Component
         foreach ($journal->items as $item) {
             $this->items[] = [
                 'account_id' => $item->account_id,
-                'debit' => MoneyFormat::formatInput($item->debit),
-                'credit' => MoneyFormat::formatInput($item->credit),
+                'debit' => (float) $item->debit,
+                'credit' => (float) $item->credit,
             ];
         }
 
@@ -189,16 +188,13 @@ class JournalEntry extends Component
 
     public function calculateTotal()
     {
-        $this->totalDebit = 0.0;
-        $this->totalCredit = 0.0;
+        $this->totalDebit = 0;
+        $this->totalCredit = 0;
 
         foreach ($this->items as $item) {
-            $this->totalDebit += MoneyFormat::parse($item['debit'] ?? 0);
-            $this->totalCredit += MoneyFormat::parse($item['credit'] ?? 0);
+            $this->totalDebit += (float) ($item['debit'] ?? 0);
+            $this->totalCredit += (float) ($item['credit'] ?? 0);
         }
-
-        $this->totalDebit = round($this->totalDebit, 2);
-        $this->totalCredit = round($this->totalCredit, 2);
     }
 
     public function updatedItems() { $this->calculateTotal(); }
@@ -218,13 +214,13 @@ class JournalEntry extends Component
 
         $this->calculateTotal();
 
-        // Validasi Balance (presisi 2 desimal, toleransi pembulatan floating point 0.009)
-        if (abs($this->totalDebit - $this->totalCredit) > 0.009) {
-            $this->addError('balance', 'JURNAL TIDAK BALANCE! Selisih: Rp ' . MoneyFormat::format($this->totalDebit - $this->totalCredit));
+        // Validasi Balance (Toleransi 1 rupiah)
+        if (abs($this->totalDebit - $this->totalCredit) > 1) {
+            $this->addError('balance', 'JURNAL TIDAK BALANCE! Selisih: Rp ' . number_format($this->totalDebit - $this->totalCredit));
             return;
         }
 
-        if ($this->totalDebit <= 0) {
+        if ($this->totalDebit == 0) {
             $this->addError('balance', 'Nominal transaksi tidak boleh nol.');
             return;
         }
@@ -287,14 +283,11 @@ class JournalEntry extends Component
 
             // 3. Simpan Detail Baru & Update Saldo Akun
             foreach ($this->items as $item) {
-                $debitVal = MoneyFormat::parse($item['debit'] ?? 0);
-                $creditVal = MoneyFormat::parse($item['credit'] ?? 0);
-
                 JournalItem::create([
                     'journal_id' => $journalId,
                     'account_id' => $item['account_id'],
-                    'debit' => $debitVal,
-                    'credit' => $creditVal,
+                    'debit' => (float) $item['debit'],
+                    'credit' => (float) $item['credit'],
                 ]);
                 
                 $acc = Account::find($item['account_id']);
@@ -302,9 +295,11 @@ class JournalEntry extends Component
                     $isDebitNormal = in_array($acc->type, ['kas_bank', 'piutang', 'persediaan', 'aset_lancar_lain', 'aset_tetap', 'beban_pokok', 'beban_operasional', 'beban_lain']);
                     
                     if ($isDebitNormal) {
-                        $acc->current_balance = round((float) $acc->current_balance + $debitVal - $creditVal, 2);
+                        $acc->current_balance += $item['debit'];
+                        $acc->current_balance -= $item['credit'];
                     } else {
-                        $acc->current_balance = round((float) $acc->current_balance - $debitVal + $creditVal, 2);
+                        $acc->current_balance -= $item['debit'];
+                        $acc->current_balance += $item['credit'];
                     }
                     $acc->save();
                 }
@@ -312,7 +307,7 @@ class JournalEntry extends Component
         });
 
         $logRef = $this->reference_no ?: ($this->isEditing ? (Journal::find($this->editingId)?->journal_number ?? 'JR-'.$this->editingId) : ($journalNumber ?? 'New Journal'));
-        \App\Models\ActivityLog::record('Accounting', $this->isEditing ? 'UPDATE_JOURNAL' : 'CREATE_JOURNAL', $logRef, "Jurnal umum: {$this->description} (Total: Rp " . MoneyFormat::format($this->totalDebit) . ")");
+        \App\Models\ActivityLog::record('Accounting', $this->isEditing ? 'UPDATE_JOURNAL' : 'CREATE_JOURNAL', $logRef, "Jurnal umum: {$this->description} (Total: Rp " . number_format($this->totalDebit, 0, ',', '.') . ")");
 
         session()->flash('message', 'Jurnal berhasil disimpan & Saldo diperbarui!');
         $this->closeModal();
