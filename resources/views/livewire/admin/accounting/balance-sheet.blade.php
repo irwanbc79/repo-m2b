@@ -92,11 +92,12 @@
         </div>
 
         <!-- BALANCE CHECK -->
+        @php $balanceDiff = round((float) $totalAssets - ((float) $totalLiabilities + (float) $totalEquity), 2); @endphp
         <div class="mt-8 text-center">
-            @if($totalAssets == ($totalLiabilities + $totalEquity))
+            @if(abs($balanceDiff) < 0.01)
                 <span class="px-4 py-2 bg-green-600 text-white rounded-full font-bold text-xs">✅ BALANCE (SEIMBANG)</span>
             @else
-                <span class="px-4 py-2 bg-red-600 text-white rounded-full font-bold text-xs animate-pulse">❌ TIDAK BALANCE (Cek Jurnal!)</span>
+                <span class="px-4 py-2 bg-red-600 text-white rounded-full font-bold text-xs animate-pulse">❌ TIDAK BALANCE (Selisih: Rp {{ number_format(abs($balanceDiff), 2, ',', '.') }})</span>
             @endif
         </div>
 
